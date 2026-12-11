@@ -462,7 +462,7 @@ input[type="file"] {
 .btn-outline { background: var(--surface); color: var(--text); border: 1px solid var(--input-border); }
 .btn-danger { background: var(--danger-soft); color: var(--danger); }
 
-.pill-row { display: flex; gap: 5px; overflow-x: auto; flex-shrink: 0; padding-bottom: 1px; }
+.pill-row { display: flex; gap: 5px; overflow-x: auto; flex-shrink: 0; min-width: 0; max-width: 100%; padding-bottom: 1px; }
 
 .pill {
   border: 1px solid var(--border);

@@ -1,5 +1,5 @@
 import type { AppState } from '../types';
-import { round2 } from './billing';
+import { isSaleDocType, round2 } from './billing';
 
 function filterMonth<T extends { dateIso: string }>(arr: T[], monthYm: string): T[] {
   if (!monthYm) return arr;
@@ -8,7 +8,7 @@ function filterMonth<T extends { dateIso: string }>(arr: T[], monthYm: string): 
 
 export function generateGstr1Package(state: AppState, monthYm: string) {
   const bills = filterMonth(state.bills, monthYm);
-  const invs = bills.filter((b) => b.docType === 'TAX_INVOICE');
+  const invs = bills.filter((b) => isSaleDocType(b.docType));
   const cdnr = bills.filter((b) => b.docType === 'CREDIT_NOTE');
 
   const b2b = invs
@@ -131,7 +131,7 @@ export function generateGstr2Package(state: AppState, monthYm: string) {
 
 export function generateGstr3BPackage(state: AppState, monthYm: string) {
   const bills = filterMonth(state.bills, monthYm);
-  const invs = bills.filter((b) => b.docType === 'TAX_INVOICE');
+  const invs = bills.filter((b) => isSaleDocType(b.docType));
   const returns = bills.filter((b) => b.docType === 'CREDIT_NOTE');
 
   const outTaxable = round2(

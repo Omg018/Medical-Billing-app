@@ -158,10 +158,21 @@ export function calculateBillSummary(
   };
 }
 
+export function isSaleDocType(docType: DocType): boolean {
+  return docType === 'TAX_INVOICE' || docType === 'COUNTER_SALE';
+}
+
 export function nextDocumentNo(state: AppState, docType: DocType): string {
   const seq = state.counters[docType] || 1;
   state.counters[docType] = seq + 1;
-  const prefix = docType === 'ESTIMATE' ? 'EST' : docType === 'CREDIT_NOTE' ? 'CN' : 'MED';
+  const prefix =
+    docType === 'ESTIMATE'
+      ? 'EST'
+      : docType === 'CREDIT_NOTE'
+        ? 'CN'
+        : docType === 'COUNTER_SALE'
+          ? 'CS'
+          : 'MED';
   return `${prefix}-${String(seq).padStart(4, '0')}`;
 }
 
@@ -215,12 +226,12 @@ export function createDocument(state: AppState, input: CreateDocInput): Bill {
 
   const refPct = Math.max(0, Math.min(100, Number(input.referralPct || 0)));
   const referralCommission =
-    input.docType === 'TAX_INVOICE' && input.doctorId ? round2(summary.taxableAmount * (refPct / 100)) : 0;
+    isSaleDocType(input.docType) && input.doctorId ? round2(summary.taxableAmount * (refPct / 100)) : 0;
 
   let resolvedCustomerId = input.customerId;
 
-  // Apply Stock & Khata mutations ONLY for TAX_INVOICE and CREDIT_NOTE (never for ESTIMATE)
-  if (input.docType === 'TAX_INVOICE') {
+  // Apply Stock & Khata mutations ONLY for TAX_INVOICE / COUNTER_SALE and CREDIT_NOTE (never for ESTIMATE)
+  if (isSaleDocType(input.docType)) {
     for (const line of computedItems) {
       if (line.productId != null) {
         const prod = state.products.find((p) => p.id === line.productId);
@@ -335,6 +346,95 @@ export function createDocument(state: AppState, input: CreateDocInput): Bill {
 
   state.bills.unshift(bill);
   return bill;
+}
+
+function revertBillEffects(state: AppState, bill: Bill): void {
+  if (isSaleDocType(bill.docType)) {
+    for (const line of bill.items) {
+      if (line.productId != null) {
+        const prod = state.products.find((p) => p.id === line.productId);
+        if (prod) {
+          const baseUnits = line.qty * Math.max(1, line.unitMultiplier || 1);
+          prod.currentStock = round2(prod.currentStock + baseUnits);
+        }
+      }
+    }
+    if (state.settings.enableKhata && bill.balanceDue > 0 && bill.customerId != null) {
+      const party = state.customers.find((c) => c.id === bill.customerId);
+      if (party) {
+        party.balance = round2(Math.max(0, party.balance - bill.balanceDue));
+        party.txns.unshift({
+          dateDisplay: new Date().toLocaleDateString('en-IN'),
+          type: 'RETURN',
+          amount: bill.balanceDue,
+          mode: 'REVERSAL',
+          note: `Reverted ${bill.docNo}`,
+        });
+      }
+    }
+    if (bill.doctorId != null && bill.referralCommission > 0) {
+      const dr = state.customers.find((c) => c.id === bill.doctorId);
+      if (dr) {
+        dr.commissionEarned = round2(Math.max(0, dr.commissionEarned - bill.referralCommission));
+      }
+    }
+  } else if (bill.docType === 'CREDIT_NOTE') {
+    for (const line of bill.items) {
+      if (line.productId != null) {
+        const prod = state.products.find((p) => p.id === line.productId);
+        if (prod) {
+          const baseUnits = line.qty * Math.max(1, line.unitMultiplier || 1);
+          prod.currentStock = round2(Math.max(0, prod.currentStock - baseUnits));
+        }
+      }
+    }
+    if (state.settings.enableKhata && bill.payMode === 'CREDIT' && bill.customerId != null) {
+      const party = state.customers.find((c) => c.id === bill.customerId);
+      if (party) {
+        party.balance = round2(party.balance + bill.summary.grandTotal);
+      }
+    }
+  }
+}
+
+export function deleteBill(state: AppState, billId: number): void {
+  const idx = state.bills.findIndex((b) => b.id === billId);
+  if (idx === -1) return;
+  const [bill] = state.bills.splice(idx, 1);
+  revertBillEffects(state, bill);
+  state.bills.forEach((b) => {
+    if (b.convertedToInvoiceId === billId) {
+      delete b.convertedToInvoiceId;
+    }
+  });
+}
+
+export function editBill(state: AppState, billId: number, input: Omit<CreateDocInput, 'now'>): Bill {
+  const idx = state.bills.findIndex((b) => b.id === billId);
+  if (idx === -1) throw new Error('Bill not found');
+  const old = state.bills[idx];
+  revertBillEffects(state, old);
+  state.bills.splice(idx, 1);
+
+  const sameType = input.docType === old.docType;
+  const prevCounter = state.counters[input.docType] || 1;
+  const updated = createDocument(state, input);
+  state.bills.shift(); // remove prepended copy from index 0
+
+  if (sameType) {
+    state.counters[input.docType] = prevCounter;
+    updated.docNo = old.docNo;
+  }
+  updated.id = old.id;
+  updated.dateIso = old.dateIso;
+  updated.dateDisplay = old.dateDisplay;
+  updated.timeDisplay = old.timeDisplay;
+  if (old.convertedToInvoiceId) {
+    updated.convertedToInvoiceId = old.convertedToInvoiceId;
+  }
+
+  state.bills.splice(idx, 0, updated);
+  return updated;
 }
 
 export function convertEstimateToInvoice(state: AppState, estimateId: number, now?: Date): Bill {

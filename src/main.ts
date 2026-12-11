@@ -22,6 +22,7 @@ import {
   changeCredentials,
   deleteStaffUser,
   getRoleCapabilities,
+  updateStaffUser,
   type AuthSession,
 } from './core/auth';
 import { parseMedCareBackupJson } from './core/backup';
@@ -29,12 +30,15 @@ import {
   calculateBillSummary,
   convertEstimateToInvoice,
   createDocument,
+  deleteBill,
+  editBill,
   getTierUnitPrice,
+  isSaleDocType,
   round2,
 } from './core/billing';
 import { lookupCatalogOnline, searchOfflineCatalog, type CatalogItem } from './core/catalog';
 import { createFreshState, createSampleDemoData } from './core/demoData';
-import { addExpense, deleteExpense, EXPENSE_CATEGORIES } from './core/expenses';
+import { addExpense, deleteExpense, editExpense, EXPENSE_CATEGORIES } from './core/expenses';
 import { generateGstr1Package, generateGstr2Package, generateGstr3BPackage } from './core/gstr';
 import {
   createPurchase,
@@ -60,6 +64,7 @@ import type {
   ExpenseCategory,
   LicenseStatus,
   PayMode,
+  PosDraft,
   PriceMode,
   PricingTier,
   ProductCategory,
@@ -100,6 +105,7 @@ let draftPayMode: PayMode = 'CASH';
 let draftCustomerId: number | null = null;
 let draftDoctorId: number | null = null;
 let draftReferralPct = 0;
+let editingBillId: number | null = null;
 
 let licenseStatus: LicenseStatus = { required: false, active: true, deviceId: 'MC-WEB-DEMO' };
 let draftPurchaseItems: Omit<PurchaseItem, 'lineTotal'>[] = [];
@@ -124,13 +130,14 @@ function loadState(): void {
         auth: { ...base.auth, ...(parsed.auth || {}) },
         staffUsers: Array.isArray(parsed.staffUsers) ? parsed.staffUsers : base.staffUsers,
         settings: { ...base.settings, ...(parsed.settings || {}) },
-        counters: { ...base.counters, ...(parsed.counters || {}) },
+        counters: { TAX_INVOICE: 1, COUNTER_SALE: 1, ESTIMATE: 1, CREDIT_NOTE: 1, ...(parsed.counters || {}) },
         products: Array.isArray(parsed.products) ? parsed.products : [],
         customers: Array.isArray(parsed.customers) ? parsed.customers : [],
         purchases: Array.isArray(parsed.purchases) ? parsed.purchases : [],
         bills: Array.isArray(parsed.bills) ? parsed.bills : [],
         expenses: Array.isArray(parsed.expenses) ? parsed.expenses : [],
         cart: Array.isArray(parsed.cart) ? parsed.cart : [],
+        posDrafts: parsed.posDrafts && typeof parsed.posDrafts === 'object' ? parsed.posDrafts : {},
       };
     } catch {
       state = createFreshState();
@@ -425,12 +432,18 @@ function mountShell(): void {
       <!-- 2. BILL (POS) -->
       <section id="screen-bill" class="screen">
         <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-shrink:0;">
-          <div class="pill-row">
+          <div class="pill-row" style="flex:1; min-width:0;">
             <button type="button" class="pill active" data-doctype="TAX_INVOICE">Invoice</button>
+            <button type="button" class="pill" data-doctype="COUNTER_SALE">Counter Sale</button>
             <button type="button" class="pill" data-doctype="ESTIMATE">Estimate</button>
             <button type="button" class="pill" data-doctype="CREDIT_NOTE">Return</button>
           </div>
-          <button type="button" class="btn btn-outline" style="height:28px; font-size:10px;" id="toggleBillMetaBtn">+ Party / Tax</button>
+          <button type="button" class="btn btn-outline" style="height:28px; font-size:10px; flex-shrink:0;" id="toggleBillMetaBtn">+ Party / Tax</button>
+        </div>
+
+        <div id="billEditBanner" class="reminder-bar" style="display:none;">
+          <span id="billEditBannerText">Editing saved bill</span>
+          <button type="button" class="btn btn-outline" style="height:24px; font-size:10px; padding:0 8px;" id="cancelBillEditBtn">Cancel Edit</button>
         </div>
 
         <div class="card" style="padding:8px;">
@@ -599,11 +612,12 @@ function mountShell(): void {
     </div>
   </div>
 
-  <!-- MODAL: ADD DAILY EXPENSE -->
+  <!-- MODAL: ADD / EDIT DAILY EXPENSE -->
   <div id="sheetExpense" class="sheet-backdrop">
     <div class="sheet">
-      <div class="sheet-head"><h3>Add Daily Expense</h3><button type="button" class="close-btn" data-close="sheetExpense">&times;</button></div>
+      <div class="sheet-head"><h3 id="expModalTitle">Add Daily Expense</h3><button type="button" class="close-btn" data-close="sheetExpense">&times;</button></div>
       <form class="sheet-body" id="expenseForm">
+        <input type="hidden" id="expEditId" />
         <div class="form-row">
           <div class="form-group">
             <label>Category</label>
@@ -956,6 +970,7 @@ function mountShell(): void {
 function wireEvents(): void {
   document.getElementById('demoLoadSampleBtn')?.addEventListener('click', () => {
     state = createSampleDemoData();
+    restorePosDraftForType(draftDocType);
     saveState();
     applyTheme(state.settings.theme);
     renderAll();
@@ -963,6 +978,7 @@ function wireEvents(): void {
   });
   document.getElementById('demoFreshBtn')?.addEventListener('click', () => {
     state = createFreshState();
+    restorePosDraftForType(draftDocType);
     saveState();
     applyTheme(state.settings.theme);
     renderAll();
@@ -1205,12 +1221,20 @@ function wireEvents(): void {
     })
   );
 
-  // Bill POS + Live Search + Scan
+  // Bill POS + Live Search + Scan + Parallel Independent Draft Tabs
   document.querySelectorAll<HTMLElement>('[data-doctype]').forEach((btn) =>
     btn.addEventListener('click', () => {
-      draftDocType = btn.dataset.doctype as DocType;
-      document.querySelectorAll('[data-doctype]').forEach((b) => b.classList.remove('active'));
-      btn.classList.add('active');
+      switchPosDocTab(btn.dataset.doctype as DocType);
+    })
+  );
+  document.getElementById('cancelBillEditBtn')?.addEventListener('click', () => {
+    clearActivePosDraft();
+    toast('Cancelled bill edit');
+  });
+  ['billCustName', 'billCustPhone', 'billCustGstin'].forEach((id) =>
+    document.getElementById(id)?.addEventListener('input', () => {
+      snapshotActivePosDraft();
+      saveState();
     })
   );
   document.getElementById('toggleBillMetaBtn')?.addEventListener('click', () => {
@@ -1228,6 +1252,8 @@ function wireEvents(): void {
       (document.getElementById('billCustPhone') as HTMLInputElement).value = party.phone;
       (document.getElementById('billCustGstin') as HTMLInputElement).value = party.gstin;
     }
+    snapshotActivePosDraft();
+    saveState();
   });
   document.getElementById('billDoctorPick')?.addEventListener('change', (e) => {
     const id = Number((e.target as HTMLSelectElement).value || 0);
@@ -1235,16 +1261,24 @@ function wireEvents(): void {
     draftDoctorId = dr ? dr.id : null;
     draftReferralPct = dr ? dr.defaultReferralPct : 0;
     (document.getElementById('billRefPct') as HTMLInputElement).value = String(draftReferralPct);
+    snapshotActivePosDraft();
+    saveState();
   });
   document.getElementById('billRefPct')?.addEventListener('input', (e) => {
     draftReferralPct = Number((e.target as HTMLInputElement).value || 0);
+    snapshotActivePosDraft();
+    saveState();
   });
   document.getElementById('billTaxMode')?.addEventListener('change', (e) => {
     draftTaxMode = (e.target as HTMLSelectElement).value as TaxMode;
+    snapshotActivePosDraft();
+    saveState();
     updateBillTotalsUi();
   });
   document.getElementById('billPriceMode')?.addEventListener('change', (e) => {
     draftPriceMode = (e.target as HTMLSelectElement).value as PriceMode;
+    snapshotActivePosDraft();
+    saveState();
     updateBillTotalsUi();
   });
   document.getElementById('billTier')?.addEventListener('change', (e) => {
@@ -1255,6 +1289,7 @@ function wireEvents(): void {
         if (p) c.rate = getTierUnitPrice(p, draftPricingTier, c.selectedUnit);
       }
     });
+    snapshotActivePosDraft();
     saveState();
     renderCart();
   });
@@ -1304,8 +1339,18 @@ function wireEvents(): void {
   document.getElementById('billPayMode')?.addEventListener('change', (e) => {
     draftPayMode = (e.target as HTMLSelectElement).value as PayMode;
     (document.getElementById('billPaidInput') as HTMLInputElement).value = draftPayMode === 'CREDIT' ? '0' : '';
+    snapshotActivePosDraft();
+    saveState();
   });
-  document.getElementById('billDiscPct')?.addEventListener('input', () => updateBillTotalsUi());
+  document.getElementById('billDiscPct')?.addEventListener('input', () => {
+    snapshotActivePosDraft();
+    saveState();
+    updateBillTotalsUi();
+  });
+  document.getElementById('billPaidInput')?.addEventListener('input', () => {
+    snapshotActivePosDraft();
+    saveState();
+  });
   document.getElementById('saveDirectPrintBtn')?.addEventListener('click', handleSaveAndDirectPrint);
 
   document.getElementById('billItemForm')?.addEventListener('submit', (e) => {
@@ -1504,21 +1549,27 @@ function wireEvents(): void {
     toast('Supplier payment recorded');
   });
 
-  // Expenses
+  // Expenses (Add & Edit)
   document.getElementById('expenseForm')?.addEventListener('submit', (e) => {
     e.preventDefault();
-    addExpense(state, {
+    const editVal = (document.getElementById('expEditId') as HTMLInputElement).value;
+    const payload = {
       dateIso: (document.getElementById('expDate') as HTMLInputElement).value,
       category: (document.getElementById('expCat') as HTMLSelectElement).value as ExpenseCategory,
       title: (document.getElementById('expTitle') as HTMLInputElement).value,
       amount: Number((document.getElementById('expAmt') as HTMLInputElement).value || 0),
       payMode: (document.getElementById('expMode') as HTMLSelectElement).value as Exclude<PayMode, 'CREDIT'>,
       notes: (document.getElementById('expNotes') as HTMLInputElement).value,
-    });
+    };
+    if (editVal) {
+      editExpense(state, Number(editVal), payload);
+    } else {
+      addExpense(state, payload);
+    }
     saveState();
     closeSheet('sheetExpense');
     renderAll();
-    toast('Expense recorded');
+    toast(editVal ? 'Expense updated' : 'Expense recorded');
   });
 
   // Khata
@@ -1929,12 +1980,12 @@ function quickAddStockToCart(pid: number): void {
   if (!p) return;
   const ex = state.cart.find((c) => c.productId === p.id && c.selectedUnit === 'SALE');
   if (ex) {
-    if (draftDocType === 'TAX_INVOICE' && (ex.qty + 1) * ex.unitMultiplier > p.currentStock) {
+    if (isSaleDocType(draftDocType) && (ex.qty + 1) * ex.unitMultiplier > p.currentStock) {
       toast(`Only ${p.currentStock} ${p.saleUnit} in stock`);
     }
     ex.qty += 1;
   } else {
-    if (draftDocType === 'TAX_INVOICE' && p.currentStock <= 0) {
+    if (isSaleDocType(draftDocType) && p.currentStock <= 0) {
       toast(`${p.name} has 0 stock`);
     }
     state.cart.push({
@@ -1984,8 +2035,7 @@ async function handleSaveAndDirectPrint(): Promise<void> {
   const discPct = Number((document.getElementById('billDiscPct') as HTMLInputElement).value || 0);
   const paidRaw = (document.getElementById('billPaidInput') as HTMLInputElement).value;
   const dr = draftDoctorId != null ? state.customers.find((c) => c.id === draftDoctorId) : undefined;
-
-  const bill = createDocument(state, {
+  const docInput = {
     docType: draftDocType,
     items: state.cart,
     billDiscPct: discPct,
@@ -2003,23 +2053,17 @@ async function handleSaveAndDirectPrint(): Promise<void> {
     doctorId: draftDoctorId,
     doctorName: dr?.name || '',
     referralPct: draftReferralPct,
-  });
+  };
 
-  state.cart = [];
-  draftCustomerId = null;
-  draftDoctorId = null;
-  draftReferralPct = 0;
-  (document.getElementById('billCustName') as HTMLInputElement).value = '';
-  (document.getElementById('billCustPhone') as HTMLInputElement).value = '';
-  (document.getElementById('billCustGstin') as HTMLInputElement).value = '';
-  (document.getElementById('billDiscPct') as HTMLInputElement).value = '0';
-  (document.getElementById('billPaidInput') as HTMLInputElement).value = '';
-  (document.getElementById('billPartyPick') as HTMLSelectElement).value = '';
-  (document.getElementById('billDoctorPick') as HTMLSelectElement).value = '';
-  (document.getElementById('billRefPct') as HTMLInputElement).value = '';
+  const wasEdit = editingBillId != null;
+  const bill = wasEdit
+    ? editBill(state, editingBillId!, docInput)
+    : createDocument(state, docInput);
 
+  clearActivePosDraft();
   saveState();
   renderAll();
+  toast(wasEdit ? `Updated ${bill.docNo}` : `Saved ${bill.docNo}`);
   await triggerDirectPrint(bill);
 }
 
@@ -2095,9 +2139,21 @@ function openPayDueModal(purId: number): void {
   openSheet('sheetPayDue');
 }
 
-function openExpenseModal(): void {
+function openExpenseModal(editId?: number): void {
   (document.getElementById('expenseForm') as HTMLFormElement).reset();
-  (document.getElementById('expDate') as HTMLInputElement).value = new Date().toISOString().slice(0, 10);
+  (document.getElementById('expEditId') as HTMLInputElement).value = editId != null ? String(editId) : '';
+  document.getElementById('expModalTitle')!.textContent = editId != null ? 'Edit Daily Expense' : 'Add Daily Expense';
+  const exp = editId != null ? state.expenses.find((x) => x.id === editId) : undefined;
+  if (exp) {
+    (document.getElementById('expDate') as HTMLInputElement).value = exp.dateIso;
+    (document.getElementById('expCat') as HTMLSelectElement).value = exp.category;
+    (document.getElementById('expTitle') as HTMLInputElement).value = exp.title;
+    (document.getElementById('expAmt') as HTMLInputElement).value = String(exp.amount);
+    (document.getElementById('expMode') as HTMLSelectElement).value = exp.payMode;
+    (document.getElementById('expNotes') as HTMLInputElement).value = exp.notes;
+  } else {
+    (document.getElementById('expDate') as HTMLInputElement).value = new Date().toISOString().slice(0, 10);
+  }
   openSheet('sheetExpense');
 }
 
@@ -2338,7 +2394,7 @@ function renderHome(): void {
   );
 
   const todaySales = state.bills
-    .filter((b) => b.dateIso === todayIso && b.docType === 'TAX_INVOICE')
+    .filter((b) => b.dateIso === todayIso && isSaleDocType(b.docType))
     .reduce((s, b) => s + b.summary.grandTotal, 0);
   const returnsToday = state.bills
     .filter((b) => b.dateIso === todayIso && b.docType === 'CREDIT_NOTE')
@@ -2349,7 +2405,7 @@ function renderHome(): void {
 
   const monthSales =
     state.bills
-      .filter((b) => b.dateIso.startsWith(curMonth) && b.docType === 'TAX_INVOICE')
+      .filter((b) => b.dateIso.startsWith(curMonth) && isSaleDocType(b.docType))
       .reduce((s, b) => s + b.summary.grandTotal, 0) -
     state.bills
       .filter((b) => b.dateIso.startsWith(curMonth) && b.docType === 'CREDIT_NOTE')
@@ -2390,10 +2446,12 @@ function renderHome(): void {
             .map(
               (b) => `<div class="row-card">
                 <div class="row-top">
-                  <div><strong>${esc(b.docNo)} • ${esc(b.customerName)}</strong><div class="muted">${esc(b.docType)} • ${esc(b.payMode)} • ${esc(b.dateDisplay)}</div></div>
-                  <div style="display:flex; gap:6px; align-items:center;">
+                  <div style="min-width:0;"><strong>${esc(b.docNo)} • ${esc(b.customerName)}</strong><div class="muted">${esc(b.docType)} • ${esc(b.payMode)} • ${esc(b.dateDisplay)}</div></div>
+                  <div style="display:flex; gap:4px; align-items:center; flex-shrink:0;">
                     <strong>${fmt(b.summary.grandTotal)}</strong>
-                    <button type="button" class="btn btn-outline" style="height:26px; font-size:10px;" data-print-bill="${b.id}">Print A4</button>
+                    <button type="button" class="btn btn-outline" style="height:26px; font-size:10px; padding:0 7px;" data-print-bill="${b.id}">A4</button>
+                    ${caps.isAdmin ? `<button type="button" class="btn btn-outline" style="height:26px; font-size:10px; padding:0 7px;" data-home-bedit="${b.id}">Edit</button>` : ''}
+                    ${caps.isAdmin ? `<button type="button" class="btn btn-danger" style="height:26px; font-size:10px; padding:0 7px;" data-home-bdel="${b.id}">Del</button>` : ''}
                   </div>
                 </div>
               </div>`
@@ -2404,6 +2462,12 @@ function renderHome(): void {
         const b = state.bills.find((x) => x.id === Number(btn.dataset.printBill));
         if (b) triggerDirectPrint(b);
       })
+    );
+    zone.querySelectorAll<HTMLElement>('[data-home-bedit]').forEach((btn) =>
+      btn.addEventListener('click', () => openBillForEdit(Number(btn.dataset.homeBedit)))
+    );
+    zone.querySelectorAll<HTMLElement>('[data-home-bdel]').forEach((btn) =>
+      btn.addEventListener('click', () => confirmAndDeleteBill(Number(btn.dataset.homeBdel)))
     );
   } else {
     zone.innerHTML =
@@ -2419,9 +2483,10 @@ function renderHome(): void {
                     <span class="badge ${p.status === 'PAID' ? 'ok' : 'bad'}">${p.status === 'PAID' ? 'PAID' : 'DUE ' + fmt(p.balanceDue)}</span>
                     <div class="muted">${esc(p.invoiceRef || 'No Ref')} • ${esc(p.dateDisplay)} • Total ${fmt(p.totalAmount)}</div>
                   </div>
-                  <div style="display:flex; gap:5px;">
-                    ${p.balanceDue > 0 ? `<button type="button" class="btn btn-success" style="height:26px; font-size:10px; padding:0 8px;" data-pay-pur="${p.id}">Pay</button>` : ''}
-                    <button type="button" class="btn btn-outline" style="height:26px; font-size:10px; padding:0 8px;" data-edit-pur="${p.id}">Edit</button>
+                  <div style="display:flex; gap:4px;">
+                    ${p.balanceDue > 0 ? `<button type="button" class="btn btn-success" style="height:26px; font-size:10px; padding:0 7px;" data-pay-pur="${p.id}">Pay</button>` : ''}
+                    <button type="button" class="btn btn-outline" style="height:26px; font-size:10px; padding:0 7px;" data-edit-pur="${p.id}">Edit</button>
+                    <button type="button" class="btn btn-danger" style="height:26px; font-size:10px; padding:0 7px;" data-del-pur="${p.id}">Del</button>
                   </div>
                 </div>
               </div>`
@@ -2433,7 +2498,191 @@ function renderHome(): void {
     zone.querySelectorAll<HTMLElement>('[data-edit-pur]').forEach((b) =>
       b.addEventListener('click', () => openPurchaseModal(Number(b.dataset.editPur)))
     );
+    zone.querySelectorAll<HTMLElement>('[data-del-pur]').forEach((b) =>
+      b.addEventListener('click', () => {
+        if (!confirm('Delete purchase and revert stock?')) return;
+        deletePurchase(state, Number(b.dataset.delPur));
+        saveState();
+        renderAll();
+      })
+    );
   }
+}
+
+function createEmptyPosDraft(): PosDraft {
+  return {
+    items: [],
+    billDiscPct: 0,
+    taxMode: state.settings.defaultTaxMode,
+    priceMode: state.settings.defaultPriceMode,
+    pricingTier: state.settings.defaultPricingTier,
+    payMode: 'CASH',
+    paidAmountStr: '',
+    customerId: null,
+    customerName: '',
+    customerPhone: '',
+    customerGstin: '',
+    doctorId: null,
+    referralPct: 0,
+    editingBillId: null,
+  };
+}
+
+function snapshotActivePosDraft(): void {
+  if (!state.posDrafts) state.posDrafts = {};
+  const nameEl = document.getElementById('billCustName') as HTMLInputElement | null;
+  if (!nameEl) return;
+  state.posDrafts[draftDocType] = {
+    items: state.cart.map((c) => ({ ...c })),
+    billDiscPct: Number((document.getElementById('billDiscPct') as HTMLInputElement)?.value || 0),
+    taxMode: draftTaxMode,
+    priceMode: draftPriceMode,
+    pricingTier: draftPricingTier,
+    payMode: draftPayMode,
+    paidAmountStr: (document.getElementById('billPaidInput') as HTMLInputElement)?.value || '',
+    customerId: draftCustomerId,
+    customerName: nameEl.value,
+    customerPhone: (document.getElementById('billCustPhone') as HTMLInputElement)?.value || '',
+    customerGstin: (document.getElementById('billCustGstin') as HTMLInputElement)?.value || '',
+    doctorId: draftDoctorId,
+    referralPct: draftReferralPct,
+    editingBillId,
+  };
+}
+
+function restorePosDraftForType(docType: DocType): void {
+  const saved = state.posDrafts?.[docType];
+  const d = saved ? saved : createEmptyPosDraft();
+  state.cart = Array.isArray(d.items) ? d.items.map((c) => ({ ...c })) : [];
+  draftTaxMode = d.taxMode || state.settings.defaultTaxMode;
+  draftPriceMode = d.priceMode || state.settings.defaultPriceMode;
+  draftPricingTier = d.pricingTier || state.settings.defaultPricingTier;
+  draftPayMode = d.payMode || 'CASH';
+  draftCustomerId = d.customerId ?? null;
+  draftDoctorId = d.doctorId ?? null;
+  draftReferralPct = Number(d.referralPct || 0);
+  editingBillId = d.editingBillId ?? null;
+
+  const setVal = (id: string, val: string) => {
+    const el = document.getElementById(id) as HTMLInputElement | HTMLSelectElement | null;
+    if (el) el.value = val;
+  };
+  setVal('billCustName', d.customerName || '');
+  setVal('billCustPhone', d.customerPhone || '');
+  setVal('billCustGstin', d.customerGstin || '');
+  setVal('billDiscPct', String(d.billDiscPct ?? 0));
+  setVal('billPaidInput', d.paidAmountStr ?? '');
+  setVal('billTaxMode', draftTaxMode);
+  setVal('billPriceMode', draftPriceMode);
+  setVal('billTier', draftPricingTier);
+  setVal('billPayMode', draftPayMode);
+  setVal('billPartyPick', draftCustomerId != null ? String(draftCustomerId) : '');
+  setVal('billDoctorPick', draftDoctorId != null ? String(draftDoctorId) : '');
+  setVal('billRefPct', draftReferralPct ? String(draftReferralPct) : '');
+}
+
+function clearActivePosDraft(): void {
+  if (!state.posDrafts) state.posDrafts = {};
+  state.posDrafts[draftDocType] = createEmptyPosDraft();
+  restorePosDraftForType(draftDocType);
+  saveState();
+  renderCart();
+}
+
+function switchPosDocTab(newType: DocType): void {
+  if (newType !== draftDocType) {
+    snapshotActivePosDraft();
+    draftDocType = newType;
+    restorePosDraftForType(newType);
+    saveState();
+  }
+  renderCart();
+}
+
+function updatePosTabBadges(): void {
+  const labels: Record<DocType, string> = {
+    TAX_INVOICE: 'Invoice',
+    COUNTER_SALE: 'Counter Sale',
+    ESTIMATE: 'Estimate',
+    CREDIT_NOTE: 'Return',
+  };
+  document.querySelectorAll<HTMLElement>('[data-doctype]').forEach((b) => {
+    const dt = b.dataset.doctype as DocType;
+    b.classList.toggle('active', dt === draftDocType);
+    const cnt = dt === draftDocType ? state.cart.length : (state.posDrafts?.[dt]?.items?.length || 0);
+    b.textContent = cnt > 0 ? `${labels[dt]} (${cnt})` : labels[dt];
+  });
+
+  const banner = document.getElementById('billEditBanner');
+  const bannerTxt = document.getElementById('billEditBannerText');
+  const saveBtn = document.getElementById('saveDirectPrintBtn');
+  if (editingBillId != null) {
+    const b = state.bills.find((x) => x.id === editingBillId);
+    if (banner && bannerTxt) {
+      banner.style.display = 'flex';
+      bannerTxt.textContent = `Editing ${b?.docNo || 'Bill'} — save to update stock & totals`;
+    }
+    if (saveBtn) saveBtn.textContent = 'Update Bill & Direct A4 Print';
+  } else {
+    if (banner) banner.style.display = 'none';
+    if (saveBtn) saveBtn.textContent = 'Save & Direct A4 Print';
+  }
+}
+
+function openBillForEdit(billId: number): void {
+  const bill = state.bills.find((b) => b.id === billId);
+  if (!bill) return;
+  snapshotActivePosDraft();
+  if (!state.posDrafts) state.posDrafts = {};
+  state.posDrafts[bill.docType] = {
+    items: bill.items.map((it) => ({
+      key: `${Date.now()}-${Math.random()}`,
+      productId: it.productId,
+      name: it.name,
+      hsn: it.hsn,
+      qty: it.qty,
+      selectedUnit: it.selectedUnit,
+      unitLabel: it.unitLabel,
+      unitMultiplier: it.unitMultiplier,
+      rate: it.rate,
+      gstRate: it.gstRate,
+      itemDiscPct: it.itemDiscPct,
+      batchNo: it.batchNo,
+      expiryDate: it.expiryDate,
+      serialNo: it.serialNo,
+    })),
+    billDiscPct: bill.summary.billDiscPct,
+    taxMode: bill.taxMode,
+    priceMode: bill.priceMode,
+    pricingTier: bill.pricingTier,
+    payMode: bill.payMode,
+    paidAmountStr: String(bill.paidAmount),
+    customerId: bill.customerId,
+    customerName: bill.customerName,
+    customerPhone: bill.customerPhone,
+    customerGstin: bill.customerGstin,
+    doctorId: bill.doctorId,
+    referralPct: bill.referralPct,
+    editingBillId: bill.id,
+  };
+  draftDocType = bill.docType;
+  restorePosDraftForType(bill.docType);
+  saveState();
+  switchTab('bill');
+  toast(`Loaded ${bill.docNo} for editing`);
+}
+
+function confirmAndDeleteBill(billId: number): void {
+  const b = state.bills.find((x) => x.id === billId);
+  if (!b) return;
+  if (!confirm(`Delete ${b.docNo} (${fmt(b.summary.grandTotal)}) and revert stock / Khata balances?`)) return;
+  deleteBill(state, billId);
+  if (editingBillId === billId) {
+    clearActivePosDraft();
+  }
+  saveState();
+  renderAll();
+  toast(`Deleted ${b.docNo}`);
 }
 
 function renderCart(): void {
@@ -2441,11 +2690,13 @@ function renderCart(): void {
   partyPick.innerHTML =
     '<option value="">-- Select Khata Party --</option>' +
     state.customers.filter((c) => c.type !== 'Doctor / Clinic').map((c) => `<option value="${c.id}">${esc(c.name)}</option>`).join('');
+  if (draftCustomerId != null) partyPick.value = String(draftCustomerId);
 
   const docPick = document.getElementById('billDoctorPick') as HTMLSelectElement;
   docPick.innerHTML =
     '<option value="">-- Ref Doctor (Comm) --</option>' +
     state.customers.filter((c) => c.type === 'Doctor / Clinic').map((c) => `<option value="${c.id}">${esc(c.name)} (${c.defaultReferralPct}%)</option>`).join('');
+  if (draftDoctorId != null) docPick.value = String(draftDoctorId);
 
   const zone = document.getElementById('cartListZone')!;
   if (state.cart.length === 0) {
@@ -2483,6 +2734,7 @@ function renderCart(): void {
       if (idx === -1) return;
       fn(state.cart[idx]);
       state.cart = state.cart.filter((c) => c.qty > 0);
+      snapshotActivePosDraft();
       saveState();
       renderCart();
     };
@@ -2524,6 +2776,8 @@ function renderCart(): void {
       })
     );
   }
+  snapshotActivePosDraft();
+  updatePosTabBadges();
   updateBillTotalsUi();
 }
 
@@ -2706,7 +2960,7 @@ function renderKhata(): void {
         <div style="display:flex; justify-content:flex-end; gap:6px;">
           <button type="button" class="btn btn-outline" style="height:28px;font-size:11px;" data-k-pay="${c.id}">${c.balance > 0 ? 'Receive / Ledger' : 'Ledger'}</button>
           ${caps.isAdmin ? `<button type="button" class="btn btn-outline" style="height:28px;font-size:11px;" data-k-edit="${c.id}">Edit</button>` : ''}
-          ${caps.canDeleteKhata && c.balance <= 0 ? `<button type="button" class="btn btn-danger" style="height:28px;font-size:11px;" data-k-del="${c.id}">Del</button>` : ''}
+          ${caps.canDeleteKhata ? `<button type="button" class="btn btn-danger" style="height:28px;font-size:11px;" data-k-del="${c.id}">Del</button>` : ''}
         </div>
       </div>`
     )
@@ -2720,7 +2974,9 @@ function renderKhata(): void {
   );
   zone.querySelectorAll<HTMLElement>('[data-k-del]').forEach((b) =>
     b.addEventListener('click', () => {
-      if (!confirm('Delete this party?')) return;
+      const party = state.customers.find((x) => x.id === Number(b.dataset.kDel));
+      const msg = party && party.balance > 0 ? `Party "${party.name}" still has ${fmt(party.balance)} due. Delete anyway?` : 'Delete this party?';
+      if (!confirm(msg)) return;
       deleteCustomerParty(state, Number(b.dataset.kDel));
       saveState();
       renderAll();
@@ -2751,7 +3007,7 @@ function renderMore(): void {
       if (billMonthFilter && !b.dateIso.startsWith(billMonthFilter)) return false;
       return !q || b.docNo.toLowerCase().includes(q) || b.customerName.toLowerCase().includes(q) || b.customerPhone.includes(q);
     });
-    const mInv = filtered.filter((b) => b.docType === 'TAX_INVOICE');
+    const mInv = filtered.filter((b) => isSaleDocType(b.docType));
     const mRet = filtered.filter((b) => b.docType === 'CREDIT_NOTE');
     const mNetSales = round2(mInv.reduce((s, b) => s + b.summary.grandTotal, 0) - mRet.reduce((s, b) => s + b.summary.grandTotal, 0));
     const mGst = round2(mInv.reduce((s, b) => s + b.summary.totalGst, 0) - mRet.reduce((s, b) => s + b.summary.totalGst, 0));
@@ -2766,6 +3022,7 @@ function renderMore(): void {
         <div class="pill-row">
           <button type="button" class="pill ${billHistoryFilter === 'ALL' ? 'active' : ''}" data-bf="ALL">All</button>
           <button type="button" class="pill ${billHistoryFilter === 'TAX_INVOICE' ? 'active' : ''}" data-bf="TAX_INVOICE">Invoices</button>
+          <button type="button" class="pill ${billHistoryFilter === 'COUNTER_SALE' ? 'active' : ''}" data-bf="COUNTER_SALE">Counter Sale</button>
           <button type="button" class="pill ${billHistoryFilter === 'ESTIMATE' ? 'active' : ''}" data-bf="ESTIMATE">Estimates</button>
           <button type="button" class="pill ${billHistoryFilter === 'CREDIT_NOTE' ? 'active' : ''}" data-bf="CREDIT_NOTE">Returns</button>
         </div>
@@ -2783,14 +3040,16 @@ function renderMore(): void {
                   <div class="row-top">
                     <div>
                       <strong>${esc(b.docNo)} • ${esc(b.customerName)}</strong>
-                      <div class="muted">${esc(b.docType)} • ${esc(b.payMode)} • ${esc(b.dateDisplay)}</div>
+                      <div class="muted">${esc(b.docType === 'COUNTER_SALE' ? 'COUNTER SALE' : b.docType)} • ${esc(b.payMode)} • ${esc(b.dateDisplay)}</div>
                     </div>
                     <strong style="color:var(--primary)">${fmt(b.summary.grandTotal)}</strong>
                   </div>
                   <div style="display:flex; gap:6px; justify-content:flex-end; flex-wrap:wrap;">
                     <button type="button" class="btn btn-outline" style="height:28px;font-size:11px;" data-b-print="${b.id}">Print A4</button>
                     ${b.docType === 'ESTIMATE' && !b.convertedToInvoiceId ? `<button type="button" class="btn btn-primary" style="height:28px;font-size:11px;" data-b-conv="${b.id}">Convert → Invoice</button>` : ''}
-                    ${b.docType === 'TAX_INVOICE' ? `<button type="button" class="btn btn-outline" style="height:28px;font-size:11px;" data-b-ret="${b.id}">Return</button>` : ''}
+                    ${isSaleDocType(b.docType) ? `<button type="button" class="btn btn-outline" style="height:28px;font-size:11px;" data-b-ret="${b.id}">Return</button>` : ''}
+                    ${caps.isAdmin ? `<button type="button" class="btn btn-outline" style="height:28px;font-size:11px;" data-b-edit="${b.id}">Edit</button>` : ''}
+                    ${caps.isAdmin ? `<button type="button" class="btn btn-danger" style="height:28px;font-size:11px;" data-b-del="${b.id}">Del</button>` : ''}
                   </div>
                 </div>`
               )
@@ -2829,36 +3088,54 @@ function renderMore(): void {
         toast(`Converted to ${inv.docNo}`);
       })
     );
+    zone.querySelectorAll<HTMLElement>('[data-b-edit]').forEach((b) =>
+      b.addEventListener('click', () => openBillForEdit(Number(b.dataset.bEdit)))
+    );
+    zone.querySelectorAll<HTMLElement>('[data-b-del]').forEach((b) =>
+      b.addEventListener('click', () => confirmAndDeleteBill(Number(b.dataset.bDel)))
+    );
     zone.querySelectorAll<HTMLElement>('[data-b-ret]').forEach((b) =>
       b.addEventListener('click', () => {
         const src = state.bills.find((x) => x.id === Number(b.dataset.bRet));
         if (!src) return;
+        snapshotActivePosDraft();
+        if (!state.posDrafts) state.posDrafts = {};
+        state.posDrafts.CREDIT_NOTE = {
+          items: src.items.map((it) => ({
+            key: `${Date.now()}-${Math.random()}`,
+            productId: it.productId,
+            name: it.name,
+            hsn: it.hsn,
+            qty: it.qty,
+            selectedUnit: it.selectedUnit,
+            unitLabel: it.unitLabel,
+            unitMultiplier: it.unitMultiplier,
+            rate: it.rate,
+            gstRate: it.gstRate,
+            itemDiscPct: it.itemDiscPct,
+            batchNo: it.batchNo,
+            expiryDate: it.expiryDate,
+            serialNo: it.serialNo,
+          })),
+          billDiscPct: src.summary.billDiscPct,
+          taxMode: src.taxMode,
+          priceMode: src.priceMode,
+          pricingTier: src.pricingTier,
+          payMode: 'CASH',
+          paidAmountStr: '',
+          customerId: src.customerId,
+          customerName: src.customerName,
+          customerPhone: src.customerPhone,
+          customerGstin: src.customerGstin,
+          doctorId: null,
+          referralPct: 0,
+          editingBillId: null,
+        };
         draftDocType = 'CREDIT_NOTE';
-        state.cart = src.items.map((it) => ({
-          key: `${Date.now()}-${Math.random()}`,
-          productId: it.productId,
-          name: it.name,
-          hsn: it.hsn,
-          qty: it.qty,
-          selectedUnit: it.selectedUnit,
-          unitLabel: it.unitLabel,
-          unitMultiplier: it.unitMultiplier,
-          rate: it.rate,
-          gstRate: it.gstRate,
-          itemDiscPct: it.itemDiscPct,
-          batchNo: it.batchNo,
-          expiryDate: it.expiryDate,
-          serialNo: it.serialNo,
-        }));
-        (document.getElementById('billCustName') as HTMLInputElement).value = src.customerName;
-        (document.getElementById('billCustPhone') as HTMLInputElement).value = src.customerPhone;
-        draftCustomerId = src.customerId;
-        document.querySelectorAll<HTMLElement>('[data-doctype]').forEach((el) =>
-          el.classList.toggle('active', el.dataset.doctype === 'CREDIT_NOTE')
-        );
+        restorePosDraftForType('CREDIT_NOTE');
         saveState();
         switchTab('bill');
-        toast('Loaded items for Credit Note return');
+        toast('Loaded items into Return tab');
       })
     );
   } else if (moreSection === 'purchases') {
@@ -2937,9 +3214,10 @@ function renderMore(): void {
                       <strong>${esc(e.title)}</strong> <span class="badge">${esc(e.category)}</span>
                       <div class="muted">${esc(e.dateDisplay)} • ${esc(e.payMode)}${e.notes ? ' • ' + esc(e.notes) : ''}</div>
                     </div>
-                    <div style="display:flex; gap:6px; align-items:center;">
+                    <div style="display:flex; gap:5px; align-items:center;">
                       <strong style="color:var(--danger)">${fmt(e.amount)}</strong>
-                      <button type="button" class="btn btn-danger" style="height:26px; font-size:10px;" data-exp-del="${e.id}">Del</button>
+                      <button type="button" class="btn btn-outline" style="height:26px; font-size:10px; padding:0 7px;" data-exp-edit="${e.id}">Edit</button>
+                      <button type="button" class="btn btn-danger" style="height:26px; font-size:10px; padding:0 7px;" data-exp-del="${e.id}">Del</button>
                     </div>
                   </div>
                 </div>`
@@ -2947,12 +3225,16 @@ function renderMore(): void {
               .join('')
       }`;
 
-    document.getElementById('addExpenseBtn')?.addEventListener('click', openExpenseModal);
+    document.getElementById('addExpenseBtn')?.addEventListener('click', () => openExpenseModal());
+    zone.querySelectorAll<HTMLElement>('[data-exp-edit]').forEach((b) =>
+      b.addEventListener('click', () => openExpenseModal(Number(b.dataset.expEdit)))
+    );
     zone.querySelectorAll<HTMLElement>('[data-exp-del]').forEach((b) =>
       b.addEventListener('click', () => {
+        if (!confirm('Delete this expense entry?')) return;
         deleteExpense(state, Number(b.dataset.expDel));
         saveState();
-        renderMore();
+        renderAll();
       })
     );
   } else if (moreSection === 'reports') {
@@ -3011,7 +3293,7 @@ function renderMore(): void {
       directPrintA4(html, `Report-${selectedReportId}`);
     });
   } else if (moreSection === 'gst') {
-    const inv = state.bills.filter((b) => b.docType === 'TAX_INVOICE');
+    const inv = state.bills.filter((b) => isSaleDocType(b.docType));
     const cn = state.bills.filter((b) => b.docType === 'CREDIT_NOTE');
     const netTaxable = round2(inv.reduce((s, b) => s + b.summary.taxableAmount, 0) - cn.reduce((s, b) => s + b.summary.taxableAmount, 0));
     const netCgst = round2(inv.reduce((s, b) => s + b.summary.cgst, 0) - cn.reduce((s, b) => s + b.summary.cgst, 0));
@@ -3139,7 +3421,10 @@ function renderMore(): void {
                   <span class="badge warn" style="margin-left:4px;">Limited</span>
                   <div class="muted" style="font-size:10px;">Username: <strong>${esc(u.username)}</strong> • Added: ${esc(u.createdAt || '-')}</div>
                 </div>
-                <button type="button" class="btn btn-danger" style="height:26px; font-size:10px; padding:0 8px; flex-shrink:0;" data-del-staff="${u.id}">Delete</button>
+                <div style="display:flex; gap:5px; flex-shrink:0;">
+                  <button type="button" class="btn btn-outline" style="height:26px; font-size:10px; padding:0 8px;" data-edit-staff="${u.id}">Edit</button>
+                  <button type="button" class="btn btn-danger" style="height:26px; font-size:10px; padding:0 8px;" data-del-staff="${u.id}">Delete</button>
+                </div>
               </div>`
             )
             .join('');
@@ -3187,12 +3472,16 @@ function renderMore(): void {
         <div class="muted" style="margin-bottom:8px;">Staff can bill, print A4, check stock &amp; collect Khata. Purchases, Expenses, Reports, GSTR, Stock Edit &amp; Settings are hidden.</div>
         <div id="staffUsersList">${staffListHtml}</div>
         <form id="addStaffForm" style="margin-top:6px; border-top:1px solid var(--border); padding-top:8px;">
+          <input id="staffEditId" type="hidden" />
           <div class="form-row-3">
             <input id="staffDispName" type="text" placeholder="Name (e.g. Rahul)" />
             <input id="staffUserName" type="text" required placeholder="Username" />
-            <input id="staffPass" type="password" required placeholder="Password (4+)" />
+            <input id="staffPass" type="password" placeholder="Password (4+)" />
           </div>
-          <button type="submit" class="btn btn-primary btn-full" style="margin-top:6px;">+ Add Limited Staff User</button>
+          <div style="display:flex; gap:6px; margin-top:6px;">
+            <button type="submit" class="btn btn-primary" style="flex:1;" id="staffSubmitBtn">+ Add Limited Staff User</button>
+            <button type="button" class="btn btn-outline" style="display:none;" id="staffCancelEditBtn">Cancel</button>
+          </div>
         </form>
       </div>
 
@@ -3253,10 +3542,13 @@ function renderMore(): void {
     });
     document.getElementById('addStaffForm')?.addEventListener('submit', (e) => {
       e.preventDefault();
+      const editVal = (document.getElementById('staffEditId') as HTMLInputElement).value;
       const displayName = (document.getElementById('staffDispName') as HTMLInputElement).value;
       const username = (document.getElementById('staffUserName') as HTMLInputElement).value;
       const password = (document.getElementById('staffPass') as HTMLInputElement).value;
-      const res = addStaffUser(state, { displayName, username, password });
+      const res = editVal
+        ? updateStaffUser(state, Number(editVal), { displayName, username, password })
+        : addStaffUser(state, { displayName, username, password });
       toast(res.message);
       if (res.ok) {
         saveState();
@@ -3264,6 +3556,29 @@ function renderMore(): void {
         renderMore();
       }
     });
+    document.getElementById('staffCancelEditBtn')?.addEventListener('click', () => {
+      (document.getElementById('staffEditId') as HTMLInputElement).value = '';
+      (document.getElementById('staffDispName') as HTMLInputElement).value = '';
+      (document.getElementById('staffUserName') as HTMLInputElement).value = '';
+      (document.getElementById('staffPass') as HTMLInputElement).value = '';
+      (document.getElementById('staffPass') as HTMLInputElement).placeholder = 'Password (4+)';
+      document.getElementById('staffSubmitBtn')!.textContent = '+ Add Limited Staff User';
+      document.getElementById('staffCancelEditBtn')!.style.display = 'none';
+    });
+    zone.querySelectorAll<HTMLElement>('[data-edit-staff]').forEach((btn) =>
+      btn.addEventListener('click', () => {
+        const u = state.staffUsers.find((x) => x.id === Number(btn.dataset.editStaff));
+        if (!u) return;
+        (document.getElementById('staffEditId') as HTMLInputElement).value = String(u.id);
+        (document.getElementById('staffDispName') as HTMLInputElement).value = u.displayName;
+        (document.getElementById('staffUserName') as HTMLInputElement).value = u.username;
+        const pEl = document.getElementById('staffPass') as HTMLInputElement;
+        pEl.value = '';
+        pEl.placeholder = 'New Pass (optional)';
+        document.getElementById('staffSubmitBtn')!.textContent = 'Update Staff User';
+        document.getElementById('staffCancelEditBtn')!.style.display = 'inline-flex';
+      })
+    );
     zone.querySelectorAll<HTMLElement>('[data-del-staff]').forEach((btn) =>
       btn.addEventListener('click', () => {
         const uid = Number(btn.dataset.delStaff);
@@ -3390,6 +3705,7 @@ void initSafeAreaAndBars();
 loadState();
 mountShell();
 wireEvents();
+restorePosDraftForType(draftDocType);
 applyTheme(state.settings.theme);
 refreshLicense();
 renderAll();

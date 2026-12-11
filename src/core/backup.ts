@@ -206,6 +206,7 @@ export function parseMedCareBackupJson(rawJson: string): BackupParseResult {
     },
     counters: {
       TAX_INVOICE: Math.max(1, Math.floor(toNum(rawCounters.TAX_INVOICE, bills.length + 1))),
+      COUNTER_SALE: Math.max(1, Math.floor(toNum(rawCounters.COUNTER_SALE, 1))),
       ESTIMATE: Math.max(1, Math.floor(toNum(rawCounters.ESTIMATE, 1))),
       CREDIT_NOTE: Math.max(1, Math.floor(toNum(rawCounters.CREDIT_NOTE, 1))),
     },
@@ -215,6 +216,7 @@ export function parseMedCareBackupJson(rawJson: string): BackupParseResult {
     bills,
     expenses,
     cart,
+    posDrafts: isPlainObject(root.posDrafts) ? (root.posDrafts as AppState['posDrafts']) : {},
     nextId: Math.max(maxExistingId + 1, Math.floor(toNum(root.nextId, maxExistingId + 1))),
   };
 

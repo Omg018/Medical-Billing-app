@@ -1,4 +1,4 @@
-export type DocType = 'TAX_INVOICE' | 'ESTIMATE' | 'CREDIT_NOTE';
+export type DocType = 'TAX_INVOICE' | 'COUNTER_SALE' | 'ESTIMATE' | 'CREDIT_NOTE';
 export type TaxMode = 'INTRA' | 'INTER'; // INTRA = CGST+SGST, INTER = IGST
 export type PriceMode = 'INCLUSIVE' | 'EXCLUSIVE';
 export type PricingTier = 'RETAIL' | 'WHOLESALE' | 'CLINIC_VIP';
@@ -235,6 +235,23 @@ export interface Expense {
   notes: string;
 }
 
+export interface PosDraft {
+  items: CartItem[];
+  billDiscPct: number;
+  taxMode: TaxMode;
+  priceMode: PriceMode;
+  pricingTier: PricingTier;
+  payMode: PayMode;
+  paidAmountStr: string;
+  customerId: number | null;
+  customerName: string;
+  customerPhone: string;
+  customerGstin: string;
+  doctorId: number | null;
+  referralPct: number;
+  editingBillId?: number | null;
+}
+
 export interface AppState {
   setupCompleted: boolean;
   auth: AuthState;
@@ -247,6 +264,7 @@ export interface AppState {
   bills: Bill[];
   expenses: Expense[];
   cart: CartItem[];
+  posDrafts?: Partial<Record<DocType, PosDraft>>;
   nextId: number;
 }
 

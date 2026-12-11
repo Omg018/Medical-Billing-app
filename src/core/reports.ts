@@ -1,5 +1,5 @@
 import type { AppState } from '../types';
-import { round2 } from './billing';
+import { isSaleDocType, round2 } from './billing';
 import { getExpiryStatus } from './inventory';
 
 export type ReportId =
@@ -66,7 +66,7 @@ export function buildReport(state: AppState, reportId: ReportId, monthYm: string
   const periodPurchases = byMonth(state.purchases);
   const periodExpenses = byMonth(state.expenses);
 
-  const invs = periodBills.filter((b) => b.docType === 'TAX_INVOICE');
+  const invs = periodBills.filter((b) => isSaleDocType(b.docType));
   const returns = periodBills.filter((b) => b.docType === 'CREDIT_NOTE');
 
   const baseTitle = REPORT_CATALOG.find((r) => r.id === reportId)?.title || 'Report';

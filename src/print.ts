@@ -1,5 +1,5 @@
 import QRCode from 'qrcode';
-import { amountInWords } from './core/billing';
+import { amountInWords, isSaleDocType } from './core/billing';
 import type { Bill, ShopSettings } from './types';
 
 const fmt = (n: number) => '₹' + Number(n || 0).toFixed(2);
@@ -8,7 +8,7 @@ const esc = (s: unknown) =>
 
 export async function buildA4InvoiceHtml(bill: Bill, settings: ShopSettings): Promise<string> {
   let qrDataUrl = '';
-  if (settings.enableBankQr && settings.upiId && bill.summary.grandTotal > 0 && bill.docType === 'TAX_INVOICE') {
+  if (settings.enableBankQr && settings.upiId && bill.summary.grandTotal > 0 && isSaleDocType(bill.docType)) {
     const upiUri = `upi://pay?pa=${encodeURIComponent(settings.upiId)}&pn=${encodeURIComponent(
       settings.shopName || 'MedCare'
     )}&am=${bill.summary.grandTotal.toFixed(2)}&cu=INR&tn=${encodeURIComponent(bill.docNo)}`;
@@ -24,9 +24,13 @@ export async function buildA4InvoiceHtml(bill: Bill, settings: ShopSettings): Pr
       ? 'ESTIMATE / QUOTATION'
       : bill.docType === 'CREDIT_NOTE'
         ? 'CREDIT NOTE (SALES RETURN)'
-        : bill.isComposition
-          ? 'BILL OF SUPPLY'
-          : 'TAX INVOICE';
+        : bill.docType === 'COUNTER_SALE'
+          ? bill.isComposition
+            ? 'COUNTER BILL OF SUPPLY'
+            : 'COUNTER SALE / TAX INVOICE'
+          : bill.isComposition
+            ? 'BILL OF SUPPLY'
+            : 'TAX INVOICE';
 
   const taxColLabel = bill.isComposition ? 'GST' : bill.taxMode === 'INTER' ? 'IGST' : 'CGST+SGST';
 

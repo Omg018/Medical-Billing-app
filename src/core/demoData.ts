@@ -43,13 +43,14 @@ export function createFreshState(): AppState {
       dailyDriveBackup: true,
       lastBackupDate: '',
     },
-    counters: { TAX_INVOICE: 1, ESTIMATE: 1, CREDIT_NOTE: 1 },
+    counters: { TAX_INVOICE: 1, COUNTER_SALE: 1, ESTIMATE: 1, CREDIT_NOTE: 1 },
     products: [],
     customers: [],
     purchases: [],
     bills: [],
     expenses: [],
     cart: [],
+    posDrafts: {},
     nextId: 1,
   };
 }

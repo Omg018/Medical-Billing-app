@@ -157,3 +157,37 @@ export function deleteStaffUser(state: AppState, userId: number): { ok: boolean;
   const [removed] = state.staffUsers.splice(idx, 1);
   return { ok: true, message: `Deleted user "${removed.username}"` };
 }
+
+export function updateStaffUser(
+  state: AppState,
+  userId: number,
+  input: { displayName?: string; username: string; password?: string }
+): { ok: boolean; message: string; user?: StaffUser } {
+  if (!Array.isArray(state.staffUsers)) {
+    return { ok: false, message: 'User not found' };
+  }
+  const user = state.staffUsers.find((u) => u.id === userId);
+  if (!user) return { ok: false, message: 'User not found' };
+
+  const cleanUser = (input.username || '').trim();
+  if (cleanUser.length < 2 || /\s/.test(cleanUser)) {
+    return { ok: false, message: 'Valid username (2+ chars, no spaces) required' };
+  }
+  const lower = cleanUser.toLowerCase();
+  if (lower === state.auth.username.trim().toLowerCase()) {
+    return { ok: false, message: 'Username matches Admin username' };
+  }
+  if (state.staffUsers.some((u) => u.id !== userId && u.username.trim().toLowerCase() === lower)) {
+    return { ok: false, message: `Username "${cleanUser}" already exists` };
+  }
+  if (input.password && input.password.length > 0 && input.password.length < 4) {
+    return { ok: false, message: 'Password must be at least 4 characters' };
+  }
+
+  user.username = cleanUser;
+  user.displayName = (input.displayName || '').trim() || cleanUser;
+  if (input.password && input.password.length >= 4) {
+    user.password = input.password;
+  }
+  return { ok: true, message: `Updated user "${user.username}"`, user };
+}

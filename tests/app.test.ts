@@ -8,6 +8,8 @@ import {
   calculateBillSummary,
   convertEstimateToInvoice,
   createDocument,
+  deleteBill,
+  editBill,
 } from '../src/core/billing.ts';
 import {
   createPurchase,
@@ -24,6 +26,7 @@ import {
   changeCredentials,
   deleteStaffUser,
   getRoleCapabilities,
+  updateStaffUser,
   verifyLogin,
 } from '../src/core/auth.ts';
 import {
@@ -37,7 +40,7 @@ import { createFreshState, createSampleDemoData } from '../src/core/demoData.ts'
 import { parseMedCareBackupJson } from '../src/core/backup.ts';
 import { buildImportantNotifications } from '../src/core/notifications.ts';
 import { searchOfflineCatalog } from '../src/core/catalog.ts';
-import { addExpense, deleteExpense } from '../src/core/expenses.ts';
+import { addExpense, deleteExpense, editExpense } from '../src/core/expenses.ts';
 import { parsePurchaseCsvOrText } from '../src/core/purchaseImport.ts';
 import { buildReport, REPORT_CATALOG } from '../src/core/reports.ts';
 import { generateGstr1Package, generateGstr2Package, generateGstr3BPackage } from '../src/core/gstr.ts';
@@ -629,4 +632,120 @@ test('Multi-user login: Default Staff limited role, Admin add/delete staff & cap
   const delRes = deleteStaffUser(st, added.user!.id);
   assert.equal(delRes.ok, true);
   assert.equal(authenticateUser(st, 'rahul', '9999').ok, false);
+});
+
+test('Counter Sale billing, Bill Edit/Delete stock+Khata reversal, Expense Edit & Staff Update', () => {
+  const st = createFreshState();
+  const prod = saveProduct(st, {
+    name: 'Dolo 650',
+    brand: 'Micro',
+    category: 'Tablets & Capsules',
+    hsn: '3004',
+    gstRate: 12,
+    purchaseUnit: 'Box',
+    saleUnit: 'Strip',
+    conversionFactor: 10,
+    currentStock: 50,
+    minStockAlert: 5,
+    purchasePrice: 20,
+    mrp: 35,
+    salePrice: 30,
+    wholesalePrice: 25,
+    clinicPrice: 27,
+    batchNo: 'D1',
+    expiryDate: '2028-01',
+    rack: 'A1',
+    barcode: '',
+    isRx: false,
+    trackSerial: false,
+  });
+
+  // Counter Sale deducts stock just like Tax Invoice & uses CS-0001
+  const csBill = createDocument(st, {
+    docType: 'COUNTER_SALE',
+    items: [
+      {
+        key: '1',
+        productId: prod.id,
+        name: prod.name,
+        hsn: prod.hsn,
+        qty: 3,
+        selectedUnit: 'SALE',
+        unitLabel: 'Strip',
+        unitMultiplier: 1,
+        rate: 30,
+        gstRate: 12,
+        itemDiscPct: 0,
+        batchNo: 'D1',
+        expiryDate: '2028-01',
+        serialNo: '',
+      },
+    ],
+    billDiscPct: 0,
+    taxMode: 'INTRA',
+    priceMode: 'INCLUSIVE',
+    isComposition: false,
+    pricingTier: 'RETAIL',
+    payMode: 'CREDIT',
+    paidAmount: 0,
+    customerId: null,
+    customerName: 'Ramesh Sharma',
+    customerPhone: '9899887766',
+    customerGstin: '',
+    customerAddress: '',
+    doctorId: null,
+    doctorName: '',
+    referralPct: 0,
+  });
+
+  assert.equal(csBill.docNo, 'CS-0001');
+  assert.equal(prod.currentStock, 47);
+  assert.equal(st.customers[0].balance, 90);
+
+  // Edit Bill changes qty 3 -> 5 (stock 50 - 5 = 45, balance 150) & preserves docNo
+  const edited = editBill(st, csBill.id, {
+    docType: 'COUNTER_SALE',
+    items: [{ ...csBill.items[0], qty: 5 }],
+    billDiscPct: 0,
+    taxMode: 'INTRA',
+    priceMode: 'INCLUSIVE',
+    isComposition: false,
+    pricingTier: 'RETAIL',
+    payMode: 'CREDIT',
+    paidAmount: 0,
+    customerId: csBill.customerId,
+    customerName: 'Ramesh Sharma',
+    customerPhone: '9899887766',
+    customerGstin: '',
+    customerAddress: '',
+    doctorId: null,
+    doctorName: '',
+    referralPct: 0,
+  });
+  assert.equal(edited.docNo, 'CS-0001');
+  assert.equal(prod.currentStock, 45);
+  assert.equal(st.customers[0].balance, 150);
+
+  // Counter Sale counts in Reports & GSTR-1
+  const rep = buildReport(st, 'daily_sales', '');
+  assert.equal(rep.rows.length, 1);
+  const g1 = JSON.parse(generateGstr1Package(st, '').json);
+  assert.ok(g1.b2cs.length >= 1);
+
+  // Delete Bill reverts stock back to 50 and Khata balance back to 0
+  deleteBill(st, edited.id);
+  assert.equal(st.bills.length, 0);
+  assert.equal(prod.currentStock, 50);
+  assert.equal(st.customers[0].balance, 0);
+
+  // Expense edit works
+  const exp = addExpense(st, { category: 'Tea & Petty Cash', title: 'Tea', amount: 50, payMode: 'CASH', notes: '' });
+  const expEd = editExpense(st, exp.id, { category: 'Tea & Petty Cash', title: 'Coffee', amount: 80, payMode: 'UPI', notes: 'Updated' });
+  assert.equal(expEd.title, 'Coffee');
+  assert.equal(expEd.amount, 80);
+
+  // Staff update works
+  const sUpd = updateStaffUser(st, st.staffUsers[0].id, { displayName: 'Morning Staff', username: 'staff1', password: '' });
+  assert.equal(sUpd.ok, true);
+  assert.equal(authenticateUser(st, 'staff1', '1234').ok, true);
 });
