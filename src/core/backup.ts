@@ -192,6 +192,9 @@ export function parseMedCareBackupJson(rawJson: string): BackupParseResult {
       username: String(rawAuth.username || base.auth.username),
       password: String(rawAuth.password || base.auth.password),
     },
+    staffUsers: Array.isArray(root.staffUsers)
+      ? (root.staffUsers as AppState['staffUsers'])
+      : base.staffUsers,
     settings: {
       ...base.settings,
       ...rawSettings,

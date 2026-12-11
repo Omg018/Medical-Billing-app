@@ -18,7 +18,14 @@ import {
   saveProduct,
 } from '../src/core/inventory.ts';
 import { recordKhataPayment, saveCustomerParty } from '../src/core/khata.ts';
-import { changeCredentials, verifyLogin } from '../src/core/auth.ts';
+import {
+  addStaffUser,
+  authenticateUser,
+  changeCredentials,
+  deleteStaffUser,
+  getRoleCapabilities,
+  verifyLogin,
+} from '../src/core/auth.ts';
 import {
   b64UrlToUint8,
   evaluateStoredLicense,
@@ -579,4 +586,47 @@ test('Important Notifications: Backup due, License expiry, Expired/Low stock & D
   );
   assert.equal(afterBackup.backupDue, false);
   assert.ok(!afterBackup.items.some((i) => i.id === 'license_expiry'));
+});
+
+test('Multi-user login: Default Staff limited role, Admin add/delete staff & capability checks', () => {
+  const st = createFreshState();
+
+  // Admin & default Staff both log in cleanly
+  const adm = authenticateUser(st, 'admin', '1234');
+  assert.equal(adm.ok, true);
+  if (adm.ok) {
+    assert.equal(adm.session.role, 'ADMIN');
+    assert.equal(getRoleCapabilities(adm.session.role).canManageUsers, true);
+    assert.equal(getRoleCapabilities(adm.session.role).canManagePurchases, true);
+  }
+
+  const defStaff = authenticateUser(st, 'staff', '1234');
+  assert.equal(defStaff.ok, true);
+  if (defStaff.ok) {
+    assert.equal(defStaff.session.role, 'STAFF');
+    const caps = getRoleCapabilities(defStaff.session.role);
+    assert.equal(caps.isAdmin, false);
+    assert.equal(caps.canManagePurchases, false);
+    assert.equal(caps.canManageExpenses, false);
+    assert.equal(caps.canViewReports, false);
+    assert.equal(caps.canExportGstr, false);
+    assert.equal(caps.canEditStock, false);
+    assert.equal(caps.canManageUsers, false);
+  }
+
+  // Admin cannot add duplicate username or collide with Admin
+  assert.equal(addStaffUser(st, { username: 'admin', password: '5678' }).ok, false);
+  assert.equal(addStaffUser(st, { username: 'staff', password: '5678' }).ok, false);
+
+  // Admin adds new limited staff user
+  const added = addStaffUser(st, { displayName: 'Rahul Counter', username: 'rahul', password: '9999' });
+  assert.equal(added.ok, true);
+  assert.ok(added.user);
+  assert.equal(authenticateUser(st, 'rahul', '9999').ok, true);
+  assert.equal(authenticateUser(st, 'rahul', 'wrong').ok, false);
+
+  // Admin deletes staff user
+  const delRes = deleteStaffUser(st, added.user!.id);
+  assert.equal(delRes.ok, true);
+  assert.equal(authenticateUser(st, 'rahul', '9999').ok, false);
 });

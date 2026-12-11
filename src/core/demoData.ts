@@ -7,6 +7,16 @@ export function createFreshState(): AppState {
   return {
     setupCompleted: false,
     auth: { username: 'admin', password: '1234' },
+    staffUsers: [
+      {
+        id: 1,
+        username: 'staff',
+        password: '1234',
+        displayName: 'Counter Staff',
+        role: 'STAFF',
+        createdAt: 'Default',
+      },
+    ],
     settings: {
       shopName: 'MedCare Medical & Cosmetics',
       phone: '',

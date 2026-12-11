@@ -198,9 +198,20 @@ export interface ShopSettings {
   lastBackupDate: string;
 }
 
+export type UserRole = 'ADMIN' | 'STAFF';
+
 export interface AuthState {
   username: string;
   password: string;
+}
+
+export interface StaffUser {
+  id: number;
+  username: string;
+  password: string;
+  displayName: string;
+  role: 'STAFF';
+  createdAt: string;
 }
 
 export type ExpenseCategory =
@@ -227,6 +238,7 @@ export interface Expense {
 export interface AppState {
   setupCompleted: boolean;
   auth: AuthState;
+  staffUsers: StaffUser[];
   settings: ShopSettings;
   counters: Record<DocType, number>;
   products: Product[];

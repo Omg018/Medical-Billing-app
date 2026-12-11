@@ -16,7 +16,14 @@ import {
   startVoiceSearch,
   syncNativeImportantAlerts,
 } from './bridges/native';
-import { changeCredentials, verifyLogin } from './core/auth';
+import {
+  addStaffUser,
+  authenticateUser,
+  changeCredentials,
+  deleteStaffUser,
+  getRoleCapabilities,
+  type AuthSession,
+} from './core/auth';
 import { parseMedCareBackupJson } from './core/backup';
 import {
   calculateBillSummary,
@@ -71,6 +78,7 @@ const esc = (s: unknown) =>
 
 let state: AppState = createFreshState();
 let loggedIn = false;
+let currentSession: AuthSession = { role: 'ADMIN', username: 'admin', displayName: 'Owner (Admin)', userId: null };
 let activeTab: 'home' | 'bill' | 'stock' | 'khata' | 'more' = 'home';
 let homeListMode: 'bills' | 'purchases' = 'bills';
 let stockFilter: 'all' | 'medicine' | 'cosmetic' | 'expiring' | 'low' = 'all';
@@ -114,6 +122,7 @@ function loadState(): void {
         ...base,
         ...parsed,
         auth: { ...base.auth, ...(parsed.auth || {}) },
+        staffUsers: Array.isArray(parsed.staffUsers) ? parsed.staffUsers : base.staffUsers,
         settings: { ...base.settings, ...(parsed.settings || {}) },
         counters: { ...base.counters, ...(parsed.counters || {}) },
         products: Array.isArray(parsed.products) ? parsed.products : [],
@@ -315,17 +324,18 @@ function mountShell(): void {
           <span class="badge ok" id="loginLicBadge">Active</span>
           <button type="button" class="btn btn-outline" style="height:28px; font-size:11px;" id="loginThemeBtn">🌙 Dark</button>
         </div>
-        <div style="text-align:center; margin-bottom:14px;">
+        <div style="text-align:center; margin-bottom:12px;">
           <img src="./app-logo.png" id="loginLogoImg" alt="Logo" style="width:64px; height:64px; object-fit:contain; background:transparent;" />
           <div style="font-size:16px; font-weight:800; margin-top:6px;" id="loginShopTitle">MedCare Medical &amp; Cosmetics</div>
-          <div class="muted">Sign in to open billing</div>
+          <div class="muted">Sign in as Admin (Full) or Staff (Limited)</div>
         </div>
+        <div id="loginUserChips" class="pill-row" style="justify-content:center; margin-bottom:10px; flex-wrap:wrap;"></div>
         <form id="loginForm">
           <div class="form-group"><label for="loginUser">Username</label><input id="loginUser" type="text" required value="admin" /></div>
           <div class="form-group"><label for="loginPass">Password</label><input id="loginPass" type="password" required placeholder="Default: 1234" /></div>
           <button type="submit" class="btn btn-primary btn-full" style="margin-top:6px;">Login to App</button>
         </form>
-        <div class="muted" style="text-align:center; margin-top:8px;">Default Login: <strong>admin</strong> / <strong>1234</strong></div>
+        <div class="muted" id="loginHintText" style="text-align:center; margin-top:8px;">Admin: <strong>admin</strong> / <strong>1234</strong> • Limited Staff: <strong>staff</strong> / <strong>1234</strong></div>
         <div style="display:flex; align-items:center; justify-content:center; gap:6px; margin-top:10px; padding-top:8px; border-top:1px solid var(--border);" class="muted">
           <img src="./omniverse-logo.png" alt="Omniverse Logix" style="width:16px; height:16px; object-fit:contain;" />
           <span>Created by <strong>Omniverse Logix</strong></span>
@@ -364,8 +374,8 @@ function mountShell(): void {
           <button type="button" class="kpi-box" id="kpiBtnAlerts"><div class="kpi-label">Alerts</div><div class="kpi-val" id="kpiAlerts" style="color:var(--danger)">0</div><div class="kpi-sub">Check ↗</div></button>
         </div>
 
-        <!-- Dashboard Insight Widgets (Clickable Redirects) -->
-        <div class="insight-strip">
+        <!-- Dashboard Insight Widgets (Admin Only Clickable Redirects) -->
+        <div class="insight-strip" id="homeInsightStrip">
           <button type="button" class="insight-card" id="insMonthSalesBtn">
             <div><div class="l">This Month Sales</div><div class="v" id="insMonthSales">₹0</div></div>
             <span class="go">↗</span>
@@ -396,6 +406,8 @@ function mountShell(): void {
           <button type="button" class="tile" id="homeAddPurchaseBtn"><span class="ico">📦</span><div><div class="t">+ Purchase</div><div class="d">Stock-In / CSV</div></div></button>
           <button type="button" class="tile" id="homeReportsBtn"><span class="ico">📊</span><div><div class="t">15 Reports</div><div class="d" id="homeExpirySub">GST / Expiry</div></div></button>
           <button type="button" class="tile" id="homeExpenseBtn"><span class="ico">💸</span><div><div class="t">Expenses</div><div class="d">Daily Cashflow</div></div></button>
+          <button type="button" class="tile" id="homeStaffStockBtn" style="display:none;"><span class="ico">💊</span><div><div class="t">Check Stock</div><div class="d">Rates &amp; Expiry</div></div></button>
+          <button type="button" class="tile" id="homeStaffKhataBtn" style="display:none;"><span class="ico">📒</span><div><div class="t">Khata Due</div><div class="d">Collect Payment</div></div></button>
         </div>
 
         <div class="card-fill">
@@ -1029,17 +1041,25 @@ function wireEvents(): void {
     e.preventDefault();
     const u = (document.getElementById('loginUser') as HTMLInputElement).value;
     const p = (document.getElementById('loginPass') as HTMLInputElement).value;
-    if (!verifyLogin(state, u, p)) {
-      toast('Invalid username or password');
+    const authRes = authenticateUser(state, u, p);
+    if (!authRes.ok) {
+      toast(authRes.message);
       return;
     }
     loggedIn = true;
+    currentSession = authRes.session;
+    activeTab = 'home';
+    if (currentSession.role !== 'ADMIN') {
+      homeListMode = 'bills';
+      moreSection = 'bills';
+    }
     document.getElementById('loginOverlay')!.style.display = 'none';
+    renderAll();
     if (pendingExternalJson) {
       const jsonToImport = pendingExternalJson;
       pendingExternalJson = '';
       processExternalBackupJson(jsonToImport);
-    } else if (!state.setupCompleted) {
+    } else if (currentSession.role === 'ADMIN' && !state.setupCompleted) {
       prefillSetupModal();
       openSheet('sheetSetup');
     }
@@ -1115,6 +1135,11 @@ function wireEvents(): void {
 
   // Home shortcuts & clickable KPI/Insight redirects
   document.getElementById('kpiBtnSales')?.addEventListener('click', () => {
+    if (!getRoleCapabilities(currentSession.role).canViewReports) {
+      moreSection = 'bills';
+      switchTab('more');
+      return;
+    }
     moreSection = 'reports';
     selectedReportId = 'daily_sales';
     switchTab('more');
@@ -1161,6 +1186,11 @@ function wireEvents(): void {
   document.getElementById('homeExpenseBtn')?.addEventListener('click', () => {
     moreSection = 'expenses';
     switchTab('more');
+  });
+  document.getElementById('homeStaffStockBtn')?.addEventListener('click', () => switchTab('stock'));
+  document.getElementById('homeStaffKhataBtn')?.addEventListener('click', () => {
+    khataFilter = 'due';
+    switchTab('khata');
   });
   document.getElementById('homeViewAllBtn')?.addEventListener('click', () => {
     moreSection = homeListMode;
@@ -2157,11 +2187,29 @@ function triggerDailyDriveBackup(): void {
   toast('Backup ready for Google Drive (' + state.settings.lastBackupDate + ')');
 }
 
+function filterNotificationsForRole(summary: ReturnType<typeof buildImportantNotifications>) {
+  if (currentSession.role === 'ADMIN') return summary;
+  const items = summary.items.filter(
+    (i) => i.id !== 'license_expiry' && i.id !== 'backup_due' && i.id !== 'supplier_due'
+  );
+  const urgentCount = items.filter((i) => i.severity !== 'info').length;
+  return {
+    ...summary,
+    items,
+    totalCount: items.length,
+    urgentCount,
+    backupDue: false,
+  };
+}
+
 function handleNotificationAction(action: NotificationAction): void {
+  const caps = getRoleCapabilities(currentSession.role);
   closeSheet('sheetNotifications');
   if (action === 'license') {
+    if (!caps.isAdmin) { toast('Admin access required'); return; }
     openLicenseModal();
   } else if (action === 'backup') {
+    if (!caps.isAdmin) { toast('Admin access required'); return; }
     exportBackupJson('');
   } else if (action === 'stock_expiring') {
     stockFilter = 'expiring';
@@ -2170,6 +2218,7 @@ function handleNotificationAction(action: NotificationAction): void {
     stockFilter = 'low';
     switchTab('stock');
   } else if (action === 'purchases_due') {
+    if (!caps.canManagePurchases) { toast('Admin access required'); return; }
     moreSection = 'purchases';
     purchaseFilter = 'due';
     switchTab('more');
@@ -2180,7 +2229,7 @@ function handleNotificationAction(action: NotificationAction): void {
 }
 
 function renderNotificationsModal(): void {
-  const summary = buildImportantNotifications(state, licenseStatus);
+  const summary = filterNotificationsForRole(buildImportantNotifications(state, licenseStatus));
   const allowed = hasNativeNotificationPermission();
   const statusEl = document.getElementById('notifPermStatusText');
   const allowBtn = document.getElementById('enablePhoneNotifBtn') as HTMLButtonElement | null;
@@ -2195,13 +2244,14 @@ function renderNotificationsModal(): void {
   }
   if (chk) {
     chk.checked = state.settings.dailyDriveBackup;
+    chk.disabled = currentSession.role !== 'ADMIN';
   }
 
   const list = document.getElementById('notifCenterList');
   if (!list) return;
   if (summary.items.length === 0) {
     list.innerHTML =
-      '<div class="empty-box"><div style="font-size:20px;">✅</div><strong style="font-size:12px;">All Clear!</strong><div class="muted">Backup is up to date and no urgent stock, expiry, or due alerts right now.</div></div>';
+      '<div class="empty-box"><div style="font-size:20px;">✅</div><strong style="font-size:12px;">All Clear!</strong><div class="muted">No urgent stock, expiry, or alert items right now.</div></div>';
     return;
   }
   list.innerHTML = summary.items
@@ -2226,7 +2276,8 @@ function openNotificationsModal(): void {
 }
 
 function syncImportantNotificationsAndBadge(forceNotifyNow = false): void {
-  const summary = buildImportantNotifications(state, licenseStatus);
+  const fullSummary = buildImportantNotifications(state, licenseStatus);
+  const summary = filterNotificationsForRole(fullSummary);
   const badge = document.getElementById('headerNotifBadge');
   if (badge) {
     const count = summary.urgentCount > 0 ? summary.urgentCount : summary.totalCount;
@@ -2235,15 +2286,15 @@ function syncImportantNotificationsAndBadge(forceNotifyNow = false): void {
   }
   const barText = document.getElementById('dailyBackupBarText');
   if (barText) {
-    const backupItem = summary.items.find((i) => i.id === 'backup_due');
+    const backupItem = fullSummary.items.find((i) => i.id === 'backup_due');
     if (backupItem) barText.textContent = backupItem.title;
   }
-  if (loggedIn || forceNotifyNow) {
+  if ((loggedIn && currentSession.role === 'ADMIN') || forceNotifyNow) {
     syncNativeImportantAlerts(
-      summary.pushTitle,
-      summary.pushBody,
-      summary.fingerprint,
-      summary.backupDue,
+      fullSummary.pushTitle,
+      fullSummary.pushBody,
+      fullSummary.fingerprint,
+      fullSummary.backupDue,
       state.settings.lastBackupDate,
       state.settings.dailyDriveBackup,
       forceNotifyNow
@@ -2252,14 +2303,39 @@ function syncImportantNotificationsAndBadge(forceNotifyNow = false): void {
 }
 
 function renderHome(): void {
+  const caps = getRoleCapabilities(currentSession.role);
   const todayIso = new Date().toISOString().slice(0, 10);
   const curMonth = todayIso.slice(0, 7);
   const bar = document.getElementById('dailyBackupBar')!;
   const hasData = state.bills.length > 0 || state.products.length > 0 || state.purchases.length > 0;
   const backupDue =
-    (!state.settings.lastBackupDate && hasData) ||
-    (state.settings.dailyDriveBackup && state.settings.lastBackupDate !== todayIso);
+    caps.isAdmin &&
+    ((!state.settings.lastBackupDate && hasData) ||
+      (state.settings.dailyDriveBackup && state.settings.lastBackupDate !== todayIso));
   bar.style.display = backupDue ? 'flex' : 'none';
+
+  const insStrip = document.getElementById('homeInsightStrip');
+  if (insStrip) insStrip.style.display = caps.isAdmin ? 'grid' : 'none';
+
+  const setVis = (id: string, show: boolean) => {
+    const el = document.getElementById(id);
+    if (el) el.style.display = show ? '' : 'none';
+  };
+  setVis('homeAddStockBtn', caps.isAdmin);
+  setVis('homeAddPurchaseBtn', caps.isAdmin);
+  setVis('homeReportsBtn', caps.isAdmin);
+  setVis('homeExpenseBtn', caps.isAdmin);
+  setVis('homeStaffStockBtn', !caps.isAdmin);
+  setVis('homeStaffKhataBtn', !caps.isAdmin);
+
+  const purPill = document.querySelector<HTMLElement>('[data-homelist="purchases"]');
+  if (purPill) purPill.style.display = caps.isAdmin ? '' : 'none';
+  if (!caps.isAdmin && homeListMode !== 'bills') {
+    homeListMode = 'bills';
+  }
+  document.querySelectorAll<HTMLElement>('[data-homelist]').forEach((b) =>
+    b.classList.toggle('active', b.dataset.homelist === homeListMode)
+  );
 
   const todaySales = state.bills
     .filter((b) => b.dateIso === todayIso && b.docType === 'TAX_INVOICE')
@@ -2285,7 +2361,17 @@ function renderHome(): void {
   const stockSaleWorth = state.products.reduce((s, p) => s + p.currentStock * p.salePrice, 0);
 
   document.getElementById('kpiSales')!.textContent = fmt(todaySales - returnsToday);
-  document.getElementById('kpiCounts')!.textContent = `${state.bills.length} / ${state.purchases.length}`;
+  const kpiBtnCounts = document.getElementById('kpiBtnCounts');
+  if (kpiBtnCounts) {
+    kpiBtnCounts.querySelector('.kpi-label')!.textContent = caps.isAdmin ? 'Bills / Pur' : 'Total Bills';
+    kpiBtnCounts.querySelector('.kpi-val')!.textContent = caps.isAdmin
+      ? `${state.bills.length} / ${state.purchases.length}`
+      : String(state.bills.length);
+  }
+  const kpiBtnSales = document.getElementById('kpiBtnSales');
+  if (kpiBtnSales) {
+    kpiBtnSales.querySelector('.kpi-sub')!.textContent = caps.isAdmin ? 'Report ↗' : 'Bills ↗';
+  }
   document.getElementById('kpiKhata')!.textContent = fmt(state.customers.reduce((s, c) => s + c.balance, 0));
   document.getElementById('kpiAlerts')!.textContent = String(alerts);
   document.getElementById('insMonthSales')!.textContent = fmt(monthSales);
@@ -2442,6 +2528,10 @@ function renderCart(): void {
 }
 
 function renderStock(): void {
+  const caps = getRoleCapabilities(currentSession.role);
+  const addStockBtn = document.getElementById('stockAddBtn');
+  if (addStockBtn) addStockBtn.style.display = caps.canEditStock ? '' : 'none';
+
   document.querySelectorAll<HTMLElement>('[data-sfilter]').forEach((b) =>
     b.classList.toggle('active', b.dataset.sfilter === stockFilter)
   );
@@ -2482,7 +2572,7 @@ function renderStock(): void {
           <div class="row-top">
             <div>
               <strong style="font-size:13px;">${esc(p.name)}</strong> ${p.isRx ? '<span class="badge rx">Rx</span>' : ''} ${expBadge} ${lowBadge}
-              <div class="muted">${esc(p.category)} • <strong>Pur Unit:</strong> ${esc(p.purchaseUnit)} (${fmt(purUnitRate)}) • <strong>Sale Unit:</strong> ${esc(p.saleUnit)} (${fmt(p.salePrice)})</div>
+              <div class="muted">${esc(p.category)}${caps.canViewCostPrices ? ` • <strong>Pur Unit:</strong> ${esc(p.purchaseUnit)} (${fmt(purUnitRate)})` : ` • <strong>Pack:</strong> ${esc(p.purchaseUnit)}`} • <strong>Sale Unit:</strong> ${esc(p.saleUnit)} (${fmt(p.salePrice)})</div>
               <div class="muted">1 ${esc(p.purchaseUnit)} = ${conv} ${esc(p.saleUnit)}${p.rack ? ' • Rack:' + esc(p.rack) : ''}${p.batchNo ? ' • B:' + esc(p.batchNo) : ''}${p.expiryDate ? ' • Exp:' + esc(p.expiryDate) : ''}</div>
             </div>
             <div style="text-align:right; flex-shrink:0;">
@@ -2491,19 +2581,23 @@ function renderStock(): void {
               ${conv > 1 ? `<div class="muted" style="font-size:10px;">(${purEq} ${esc(p.purchaseUnit)})</div>` : ''}
             </div>
           </div>
-          <div style="display:flex; gap:6px; justify-content:flex-end;">
-            <button type="button" class="btn btn-outline" style="height:28px;font-size:11px;" data-stock-adj="${p.id}:-1">-1</button>
-            <button type="button" class="btn btn-outline" style="height:28px;font-size:11px;" data-stock-adj="${p.id}:1">+1</button>
-            <button type="button" class="btn btn-outline" style="height:28px;font-size:11px;" data-stock-edit="${p.id}">Edit</button>
-            <button type="button" class="btn btn-danger" style="height:28px;font-size:11px;" data-stock-del="${p.id}">Del</button>
-          </div>
+          ${
+            caps.canEditStock
+              ? `<div style="display:flex; gap:6px; justify-content:flex-end;">
+                  <button type="button" class="btn btn-outline" style="height:28px;font-size:11px;" data-stock-adj="${p.id}:-1">-1</button>
+                  <button type="button" class="btn btn-outline" style="height:28px;font-size:11px;" data-stock-adj="${p.id}:1">+1</button>
+                  <button type="button" class="btn btn-outline" style="height:28px;font-size:11px;" data-stock-edit="${p.id}">Edit</button>
+                  <button type="button" class="btn btn-danger" style="height:28px;font-size:11px;" data-stock-del="${p.id}">Del</button>
+                </div>`
+              : ''
+          }
         </div>`;
       })
       .join('');
   }
 
-  // Offline Catalog + Online API Quick-Add suggestions when searching
-  if (qRaw.length >= 2) {
+  // Offline Catalog + Online API Quick-Add suggestions when searching (Admin Only)
+  if (qRaw.length >= 2 && caps.canEditStock) {
     const existingNames = new Set(state.products.map((p) => p.name.toLowerCase()));
     const offlineMatches = searchOfflineCatalog(qRaw).filter((c) => !existingNames.has(c.name.toLowerCase()));
     const mergedCatalog = [...offlineMatches, ...onlineCatalogResults.filter((c) => !existingNames.has(c.name.toLowerCase()))].slice(0, 10);
@@ -2577,6 +2671,10 @@ function renderStock(): void {
 }
 
 function renderKhata(): void {
+  const caps = getRoleCapabilities(currentSession.role);
+  const khataAddBtn = document.getElementById('khataAddBtn');
+  if (khataAddBtn) khataAddBtn.style.display = caps.isAdmin ? '' : 'none';
+
   document.querySelectorAll<HTMLElement>('[data-kfilter]').forEach((b) =>
     b.classList.toggle('active', b.dataset.kfilter === khataFilter)
   );
@@ -2607,8 +2705,8 @@ function renderKhata(): void {
         </div>
         <div style="display:flex; justify-content:flex-end; gap:6px;">
           <button type="button" class="btn btn-outline" style="height:28px;font-size:11px;" data-k-pay="${c.id}">${c.balance > 0 ? 'Receive / Ledger' : 'Ledger'}</button>
-          <button type="button" class="btn btn-outline" style="height:28px;font-size:11px;" data-k-edit="${c.id}">Edit</button>
-          ${c.balance <= 0 ? `<button type="button" class="btn btn-danger" style="height:28px;font-size:11px;" data-k-del="${c.id}">Del</button>` : ''}
+          ${caps.isAdmin ? `<button type="button" class="btn btn-outline" style="height:28px;font-size:11px;" data-k-edit="${c.id}">Edit</button>` : ''}
+          ${caps.canDeleteKhata && c.balance <= 0 ? `<button type="button" class="btn btn-danger" style="height:28px;font-size:11px;" data-k-del="${c.id}">Del</button>` : ''}
         </div>
       </div>`
     )
@@ -2631,11 +2729,19 @@ function renderKhata(): void {
 }
 
 function renderMore(): void {
+  const caps = getRoleCapabilities(currentSession.role);
+  if (!caps.isAdmin && moreSection !== 'bills' && moreSection !== 'settings') {
+    moreSection = 'bills';
+  }
   document.getElementById('moreBillsCount')!.textContent = String(state.bills.length);
   document.getElementById('morePurCount')!.textContent = String(state.purchases.length);
-  document.querySelectorAll<HTMLElement>('[data-msec]').forEach((b) =>
-    b.classList.toggle('active', b.dataset.msec === moreSection)
-  );
+  document.querySelectorAll<HTMLElement>('[data-msec]').forEach((b) => {
+    const sec = b.dataset.msec!;
+    const allowed = caps.isAdmin || sec === 'bills' || sec === 'settings';
+    b.style.display = allowed ? '' : 'none';
+    if (sec === 'settings') b.textContent = caps.isAdmin ? 'Settings' : 'Account';
+    b.classList.toggle('active', sec === moreSection);
+  });
   const zone = document.getElementById('moreContentZone')!;
 
   if (moreSection === 'bills') {
@@ -2990,6 +3096,54 @@ function renderMore(): void {
       toast('GSTR-3B CSV exported');
     });
   } else {
+    if (!caps.isAdmin) {
+      zone.innerHTML = `
+        <div class="card">
+          <div style="display:flex; justify-content:space-between; align-items:center;">
+            <div>
+              <strong style="font-size:13px;">${esc(currentSession.displayName)}</strong>
+              <div class="muted">@${esc(currentSession.username)}</div>
+            </div>
+            <span class="badge warn">Limited Staff</span>
+          </div>
+          <div class="muted" style="margin:8px 0; line-height:1.5;">
+            <strong>Allowed:</strong> POS Billing, Direct A4 Print, Barcode Scan, Stock &amp; Price View, Receive Customer Khata Payments.<br/>
+            <strong>Admin Only:</strong> Purchases, Expenses, Reports, GSTR 1/2/3B, Add/Edit/Del Stock, Staff Users &amp; Backups.
+          </div>
+          <button type="button" class="btn btn-danger btn-full" id="logoutAppBtn">Logout (${esc(currentSession.username)})</button>
+        </div>
+        <div class="card" style="display:flex; align-items:center; gap:10px;">
+          <img src="./omniverse-logo.png" alt="Omniverse Logix" style="width:32px; height:32px; object-fit:contain;" />
+          <div>
+            <strong style="font-size:12px;">Created by Omniverse Logix</strong>
+            <div class="muted">Offline-First Medical &amp; Cosmetics GST Billing</div>
+          </div>
+        </div>`;
+      document.getElementById('logoutAppBtn')?.addEventListener('click', () => {
+        loggedIn = false;
+        (document.getElementById('loginPass') as HTMLInputElement).value = '';
+        renderLoginUserChips();
+        document.getElementById('loginOverlay')!.style.display = 'flex';
+      });
+      return;
+    }
+
+    const staffListHtml =
+      (state.staffUsers || []).length === 0
+        ? '<div class="muted" style="padding:4px 0;">No limited staff users yet. Add one below.</div>'
+        : state.staffUsers
+            .map(
+              (u) => `<div style="display:flex; justify-content:space-between; align-items:center; padding:6px 8px; border:1px solid var(--border); border-radius:8px; margin-bottom:5px; gap:6px;">
+                <div style="min-width:0;">
+                  <strong style="font-size:12px;">${esc(u.displayName)}</strong>
+                  <span class="badge warn" style="margin-left:4px;">Limited</span>
+                  <div class="muted" style="font-size:10px;">Username: <strong>${esc(u.username)}</strong> • Added: ${esc(u.createdAt || '-')}</div>
+                </div>
+                <button type="button" class="btn btn-danger" style="height:26px; font-size:10px; padding:0 8px; flex-shrink:0;" data-del-staff="${u.id}">Delete</button>
+              </div>`
+            )
+            .join('');
+
     zone.innerHTML = `
       <div class="card">
         <div style="display:flex; justify-content:space-between; align-items:center;">
@@ -3013,17 +3167,34 @@ function renderMore(): void {
       </div>
 
       <form class="card" id="changePassForm">
-        <strong style="font-size:12px;">Security (Username &amp; Password)</strong>
+        <strong style="font-size:12px;">Admin Security (Username &amp; Password)</strong>
         <div class="form-row-3" style="margin-top:6px;">
           <input id="secOldPass" type="password" required placeholder="Old Pass" />
           <input id="secNewUser" type="text" required value="${esc(state.auth.username)}" placeholder="Username" />
           <input id="secNewPass" type="password" required placeholder="New Pass" />
         </div>
         <div style="display:flex; gap:6px; margin-top:6px;">
-          <button type="submit" class="btn btn-primary" style="flex:1;">Update Credentials</button>
+          <button type="submit" class="btn btn-primary" style="flex:1;">Update Admin Login</button>
           <button type="button" class="btn btn-danger" id="logoutAppBtn">Logout</button>
         </div>
       </form>
+
+      <div class="card">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
+          <strong style="font-size:12px;">Staff Users (Limited Access)</strong>
+          <span class="badge ok">${(state.staffUsers || []).length} user(s)</span>
+        </div>
+        <div class="muted" style="margin-bottom:8px;">Staff can bill, print A4, check stock &amp; collect Khata. Purchases, Expenses, Reports, GSTR, Stock Edit &amp; Settings are hidden.</div>
+        <div id="staffUsersList">${staffListHtml}</div>
+        <form id="addStaffForm" style="margin-top:6px; border-top:1px solid var(--border); padding-top:8px;">
+          <div class="form-row-3">
+            <input id="staffDispName" type="text" placeholder="Name (e.g. Rahul)" />
+            <input id="staffUserName" type="text" required placeholder="Username" />
+            <input id="staffPass" type="password" required placeholder="Password (4+)" />
+          </div>
+          <button type="submit" class="btn btn-primary btn-full" style="margin-top:6px;">+ Add Limited Staff User</button>
+        </form>
+      </div>
 
       <div class="card">
         <strong style="font-size:12px;">Backup, WhatsApp, Google Drive &amp; Demo</strong>
@@ -3074,13 +3245,42 @@ function renderMore(): void {
       const res = changeCredentials(state, oldP, newU, newP);
       toast(res.message);
       if (res.ok) {
+        currentSession.username = state.auth.username;
         saveState();
+        renderLoginUserChips();
         renderMore();
       }
     });
+    document.getElementById('addStaffForm')?.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const displayName = (document.getElementById('staffDispName') as HTMLInputElement).value;
+      const username = (document.getElementById('staffUserName') as HTMLInputElement).value;
+      const password = (document.getElementById('staffPass') as HTMLInputElement).value;
+      const res = addStaffUser(state, { displayName, username, password });
+      toast(res.message);
+      if (res.ok) {
+        saveState();
+        renderLoginUserChips();
+        renderMore();
+      }
+    });
+    zone.querySelectorAll<HTMLElement>('[data-del-staff]').forEach((btn) =>
+      btn.addEventListener('click', () => {
+        const uid = Number(btn.dataset.delStaff);
+        if (!confirm('Delete this staff login?')) return;
+        const res = deleteStaffUser(state, uid);
+        toast(res.message);
+        if (res.ok) {
+          saveState();
+          renderLoginUserChips();
+          renderMore();
+        }
+      })
+    );
     document.getElementById('logoutAppBtn')?.addEventListener('click', () => {
       loggedIn = false;
       (document.getElementById('loginPass') as HTMLInputElement).value = '';
+      renderLoginUserChips();
       document.getElementById('loginOverlay')!.style.display = 'flex';
     });
     document.getElementById('chkDailyDrive')?.addEventListener('change', (e) => {
@@ -3115,21 +3315,69 @@ function renderMore(): void {
   }
 }
 
+function renderLoginUserChips(): void {
+  const chipsEl = document.getElementById('loginUserChips');
+  const userInp = document.getElementById('loginUser') as HTMLInputElement | null;
+  const passInp = document.getElementById('loginPass') as HTMLInputElement | null;
+  const hintEl = document.getElementById('loginHintText');
+  if (!chipsEl || !userInp) return;
+
+  const accounts = [
+    { username: state.auth.username, label: `Admin (${state.auth.username})` },
+    ...(state.staffUsers || []).map((u) => ({
+      username: u.username,
+      label: `👤 ${u.displayName || u.username} (Staff)`,
+    })),
+  ];
+  const curVal = userInp.value.trim().toLowerCase() || state.auth.username.toLowerCase();
+  chipsEl.innerHTML = accounts
+    .map(
+      (a) =>
+        `<button type="button" class="pill ${a.username.toLowerCase() === curVal ? 'active' : ''}" data-pick-login="${esc(a.username)}">${esc(a.label)}</button>`
+    )
+    .join('');
+  chipsEl.querySelectorAll<HTMLElement>('[data-pick-login]').forEach((btn) =>
+    btn.addEventListener('click', () => {
+      const uname = btn.dataset.pickLogin || '';
+      userInp.value = uname;
+      chipsEl.querySelectorAll('[data-pick-login]').forEach((b) => b.classList.toggle('active', b === btn));
+      if (passInp) {
+        passInp.value = '';
+        passInp.focus();
+      }
+    })
+  );
+  if (hintEl) {
+    const hasDefStaff = (state.staffUsers || []).some((u) => u.username === 'staff' && u.password === '1234');
+    const hasDefAdmin = state.auth.username === 'admin' && state.auth.password === '1234';
+    if (hasDefAdmin && hasDefStaff) {
+      hintEl.innerHTML = 'Admin: <strong>admin</strong> / <strong>1234</strong> • Staff (Limited): <strong>staff</strong> / <strong>1234</strong>';
+    } else {
+      hintEl.textContent = 'Select an account chip above or enter your username & password';
+    }
+  }
+}
+
 function renderAll(): void {
   const name = state.settings.shopName || 'MedCare Medical & Cosmetics';
   document.getElementById('headerShopName')!.textContent = name;
   document.getElementById('loginShopTitle')!.textContent = name;
-  document.getElementById('headerShopSub')!.textContent = state.settings.dlNo
+  const baseSub = state.settings.dlNo
     ? `DL: ${state.settings.dlNo}`
     : state.settings.gstin
       ? `GSTIN: ${state.settings.gstin}`
       : 'Offline GST & Stock Billing';
+  document.getElementById('headerShopSub')!.textContent =
+    loggedIn && currentSession.role === 'STAFF'
+      ? `Staff (${currentSession.username}) • Limited Access`
+      : baseSub;
 
   if (state.settings.logo) {
     (document.getElementById('headerLogoImg') as HTMLImageElement).src = state.settings.logo;
     (document.getElementById('loginLogoImg') as HTMLImageElement).src = state.settings.logo;
   }
 
+  renderLoginUserChips();
   renderHome();
   renderCart();
   renderStock();
@@ -3179,6 +3427,10 @@ function processExternalBackupJson(rawJson: string): void {
   if (!loggedIn) {
     pendingExternalJson = rawJson;
     toast('Login to restore the opened JSON backup');
+    return;
+  }
+  if (currentSession.role !== 'ADMIN') {
+    toast('Only Admin can restore backup files');
     return;
   }
   restoreBackupFromJsonString(rawJson, true);
