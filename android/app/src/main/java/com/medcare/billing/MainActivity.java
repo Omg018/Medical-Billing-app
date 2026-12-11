@@ -9,6 +9,7 @@ import android.content.ContentResolver;
 import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
@@ -50,6 +51,7 @@ public class MainActivity extends BridgeActivity {
     private static final int VOICE_REQUEST_CODE = 4201;
     private static final int CAMERA_PERMISSION_CODE = 4202;
     private static final int IMPORT_FILE_REQUEST_CODE = 4203;
+    private static final int NOTIFICATION_PERMISSION_CODE = 4204;
     private String pendingVoiceCallback = "__onAndroidVoiceResult";
     private String pendingImportedJson = "";
     private WebView offscreenPrintWebView;
@@ -66,6 +68,9 @@ public class MainActivity extends BridgeActivity {
         wv.addJavascriptInterface(new AndroidShareBridge(), "AndroidShareBridge");
         wv.addJavascriptInterface(new AndroidCameraBridge(), "AndroidCameraBridge");
         wv.addJavascriptInterface(new AndroidImportBridge(), "AndroidImportBridge");
+        wv.addJavascriptInterface(new AndroidNotificationBridge(), "AndroidNotificationBridge");
+
+        DailyReminderReceiver.ensureChannels(this);
 
         handleIncomingJsonIntent(getIntent(), false);
 
@@ -194,6 +199,12 @@ public class MainActivity extends BridgeActivity {
             if (webView != null) {
                 webView.post(() -> webView.evaluateJavascript("window.__onAndroidCameraPermission && window.__onAndroidCameraPermission(" + granted + ");", null));
             }
+        } else if (requestCode == NOTIFICATION_PERMISSION_CODE) {
+            boolean granted = grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED;
+            WebView webView = getBridge().getWebView();
+            if (webView != null) {
+                webView.post(() -> webView.evaluateJavascript("window.__onAndroidNotifPermission && window.__onAndroidNotifPermission(" + granted + ");", null));
+            }
         }
     }
 
@@ -213,6 +224,71 @@ public class MainActivity extends BridgeActivity {
                 );
             } catch (Exception e) {
                 return "MC-0000-0000-0000";
+            }
+        }
+    }
+
+    public class AndroidNotificationBridge {
+        @JavascriptInterface
+        public boolean hasNotificationPermission() {
+            return DailyReminderReceiver.hasNotificationPermission(MainActivity.this);
+        }
+
+        @JavascriptInterface
+        public boolean ensureNotificationPermission() {
+            if (DailyReminderReceiver.hasNotificationPermission(MainActivity.this)) {
+                return true;
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                runOnUiThread(() -> ActivityCompat.requestPermissions(
+                        MainActivity.this,
+                        new String[]{Manifest.permission.POST_NOTIFICATIONS},
+                        NOTIFICATION_PERMISSION_CODE
+                ));
+            }
+            return false;
+        }
+
+        @JavascriptInterface
+        public void syncImportantAlerts(
+                String pushTitle,
+                String pushBody,
+                String fingerprint,
+                boolean backupDue,
+                String lastBackupDate,
+                boolean dailyReminderEnabled,
+                boolean forceNotifyNow
+        ) {
+            SharedPreferences prefs = getSharedPreferences(DailyReminderReceiver.PREFS_NAME, Context.MODE_PRIVATE);
+            String prevFingerprint = prefs.getString("lastPushedFingerprint", "");
+            prefs.edit()
+                    .putBoolean("backupDue", backupDue)
+                    .putString("lastBackupDate", lastBackupDate != null ? lastBackupDate : "")
+                    .putString("lastSummaryBody", pushBody != null ? pushBody : "")
+                    .putBoolean("dailyReminderEnabled", dailyReminderEnabled)
+                    .apply();
+
+            if (dailyReminderEnabled) {
+                DailyReminderReceiver.scheduleDailyEveningReminder(MainActivity.this);
+            } else {
+                DailyReminderReceiver.cancelDailyEveningReminder(MainActivity.this);
+            }
+
+            if (!DailyReminderReceiver.hasNotificationPermission(MainActivity.this)) {
+                return;
+            }
+            boolean hasUrgent = pushBody != null && !pushBody.trim().isEmpty() && !pushBody.contains("No urgent alerts");
+            if (forceNotifyNow || (hasUrgent && fingerprint != null && !fingerprint.equals(prevFingerprint))) {
+                if (fingerprint != null && !fingerprint.isEmpty()) {
+                    prefs.edit().putString("lastPushedFingerprint", fingerprint).apply();
+                }
+                DailyReminderReceiver.postSystemNotification(
+                        MainActivity.this,
+                        DailyReminderReceiver.CHANNEL_ALERTS,
+                        7101,
+                        pushTitle != null ? pushTitle : "MedCare Important Alert",
+                        pushBody != null ? pushBody : "Check your alerts in MedCare"
+                );
             }
         }
     }

@@ -28,6 +28,20 @@ interface AndroidImportBridgeApi {
   pickBackupJsonFile?(): void;
 }
 
+interface AndroidNotificationBridgeApi {
+  hasNotificationPermission(): boolean;
+  ensureNotificationPermission(): boolean;
+  syncImportantAlerts(
+    pushTitle: string,
+    pushBody: string,
+    fingerprint: string,
+    backupDue: boolean,
+    lastBackupDate: string,
+    dailyReminderEnabled: boolean,
+    forceNotifyNow: boolean
+  ): void;
+}
+
 declare global {
   interface Window {
     AndroidDeviceBridge?: AndroidDeviceBridgeApi;
@@ -36,8 +50,10 @@ declare global {
     AndroidShareBridge?: AndroidShareBridgeApi;
     AndroidCameraBridge?: AndroidCameraBridgeApi;
     AndroidImportBridge?: AndroidImportBridgeApi;
+    AndroidNotificationBridge?: AndroidNotificationBridgeApi;
     __onAndroidVoiceResult?: (transcript: string) => void;
     __onAndroidCameraPermission?: (granted: boolean) => void;
+    __onAndroidNotifPermission?: (granted: boolean) => void;
     __onAndroidExternalJson?: () => void;
     handleAndroidBack?: () => boolean;
   }
@@ -124,6 +140,61 @@ export function saveBackupToDownloads(
     return Boolean(window.AndroidShareBridge.saveToDownloads(content, fileName, mimeType));
   } catch {
     return false;
+  }
+}
+
+export function hasNativeNotificationPermission(): boolean {
+  if (window.AndroidNotificationBridge?.hasNotificationPermission) {
+    return window.AndroidNotificationBridge.hasNotificationPermission();
+  }
+  if (typeof Notification !== 'undefined') {
+    return Notification.permission === 'granted';
+  }
+  return false;
+}
+
+export function requestNativeNotificationPermission(): Promise<boolean> {
+  if (window.AndroidNotificationBridge?.ensureNotificationPermission) {
+    const already = window.AndroidNotificationBridge.ensureNotificationPermission();
+    if (already) return Promise.resolve(true);
+    return new Promise((resolve) => {
+      window.__onAndroidNotifPermission = (granted: boolean) => resolve(granted);
+      setTimeout(() => resolve(hasNativeNotificationPermission()), 12000);
+    });
+  }
+  if (typeof Notification !== 'undefined' && Notification.requestPermission) {
+    return Notification.requestPermission().then((res) => res === 'granted');
+  }
+  return Promise.resolve(false);
+}
+
+export function syncNativeImportantAlerts(
+  pushTitle: string,
+  pushBody: string,
+  fingerprint: string,
+  backupDue: boolean,
+  lastBackupDate: string,
+  dailyReminderEnabled: boolean,
+  forceNotifyNow = false
+): void {
+  if (window.AndroidNotificationBridge?.syncImportantAlerts) {
+    try {
+      window.AndroidNotificationBridge.syncImportantAlerts(
+        pushTitle,
+        pushBody,
+        fingerprint,
+        backupDue,
+        lastBackupDate,
+        dailyReminderEnabled,
+        forceNotifyNow
+      );
+    } catch {
+      // ignore
+    }
+    return;
+  }
+  if (forceNotifyNow && typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+    new Notification(pushTitle, { body: pushBody });
   }
 }
 

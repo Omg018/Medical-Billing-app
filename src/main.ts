@@ -4,14 +4,17 @@ import {
   copyTextNative,
   directPrintA4,
   getDeviceId,
+  hasNativeNotificationPermission,
   initSafeAreaAndBars,
   isActivationRequired,
   isDemoMode,
   pickNativeBackupJson,
+  requestNativeNotificationPermission,
   saveBackupToDownloads,
   shareOrDownloadFile,
   shareOrDownloadJson,
   startVoiceSearch,
+  syncNativeImportantAlerts,
 } from './bridges/native';
 import { changeCredentials, verifyLogin } from './core/auth';
 import { parseMedCareBackupJson } from './core/backup';
@@ -37,6 +40,7 @@ import {
 } from './core/inventory';
 import { deleteCustomerParty, recordKhataPayment, saveCustomerParty } from './core/khata';
 import { evaluateStoredLicense, verifyActivationKey } from './core/license';
+import { buildImportantNotifications, type NotificationAction } from './core/notifications';
 import { generateSamplePurchaseCsv, parsePurchaseCsvOrText } from './core/purchaseImport';
 import { buildReport, REPORT_CATALOG, type ReportId } from './core/reports';
 import { buildA4InvoiceHtml } from './print';
@@ -338,7 +342,10 @@ function mountShell(): void {
           <div class="brand-sub" id="headerShopSub">Offline GST &amp; Stock Billing</div>
         </div>
       </div>
-      <button type="button" class="icon-btn" id="headerThemeBtn" title="Light / Dark Theme">🌙</button>
+      <div style="display:flex; align-items:center; gap:6px; flex-shrink:0;">
+        <button type="button" class="icon-btn" id="headerNotifBtn" title="Important Alerts &amp; Backup Reminders">🔔<span class="icon-badge" id="headerNotifBadge" style="display:none;">0</span></button>
+        <button type="button" class="icon-btn" id="headerThemeBtn" title="Light / Dark Theme">🌙</button>
+      </div>
     </header>
 
     <!-- MAIN WORKSPACE -->
@@ -346,7 +353,7 @@ function mountShell(): void {
       <!-- 1. HOME -->
       <section id="screen-home" class="screen active">
         <div id="dailyBackupBar" class="reminder-bar" style="display:none;">
-          <span>☁️ Daily backup due today</span>
+          <span>☁️ <span id="dailyBackupBarText">Daily backup due today</span></span>
           <button type="button" class="btn btn-primary" style="height:26px; font-size:10px; padding:0 8px;" id="homeBackupNowBtn">Backup Now</button>
         </div>
 
@@ -876,6 +883,32 @@ function mountShell(): void {
     </div>
   </div>
 
+  <!-- MODAL: IMPORTANT NOTIFICATIONS & REMINDERS -->
+  <div id="sheetNotifications" class="sheet-backdrop">
+    <div class="sheet">
+      <div class="sheet-head"><h3>Important Alerts &amp; Backup Reminders</h3><button type="button" class="close-btn" data-close="sheetNotifications">&times;</button></div>
+      <div class="sheet-body">
+        <div class="card" style="margin-bottom:10px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:6px;">
+            <div>
+              <strong style="font-size:12px;">Phone Notification Status</strong>
+              <div class="muted" id="notifPermStatusText">Checking permission...</div>
+            </div>
+            <button type="button" class="btn btn-primary" style="height:28px; font-size:11px;" id="enablePhoneNotifBtn">Allow Alerts</button>
+          </div>
+          <label style="display:flex; align-items:center; gap:6px; font-size:11px; margin-bottom:6px;">
+            <input type="checkbox" id="chkDailyNotifPref" ${state.settings.dailyDriveBackup ? 'checked' : ''} />
+            Daily 8:30 PM evening backup &amp; urgent alert reminder
+          </label>
+          <div style="display:flex; gap:6px;">
+            <button type="button" class="btn btn-outline" style="flex:1; height:30px; font-size:11px;" id="pushTestNotifBtn">Send Alert to Notification Bar</button>
+          </div>
+        </div>
+        <div id="notifCenterList" style="display:grid; gap:8px;"></div>
+      </div>
+    </div>
+  </div>
+
   <input id="importJsonInput" type="file" accept=".json,application/json" style="display:none;" />
   `;
 
@@ -968,6 +1001,28 @@ function wireEvents(): void {
     applyTheme(state.settings.theme === 'dark' ? 'light' : 'dark');
     saveState();
   };
+  document.getElementById('headerNotifBtn')?.addEventListener('click', openNotificationsModal);
+  document.getElementById('enablePhoneNotifBtn')?.addEventListener('click', () => {
+    void requestNativeNotificationPermission().then((granted) => {
+      syncImportantNotificationsAndBadge(granted);
+      renderNotificationsModal();
+      toast(granted ? 'Phone notifications enabled' : 'Notification permission not granted');
+    });
+  });
+  document.getElementById('chkDailyNotifPref')?.addEventListener('change', (e) => {
+    state.settings.dailyDriveBackup = (e.target as HTMLInputElement).checked;
+    saveState();
+    syncImportantNotificationsAndBadge(false);
+    renderHome();
+    renderMore();
+  });
+  document.getElementById('pushTestNotifBtn')?.addEventListener('click', () => {
+    void requestNativeNotificationPermission().then((granted) => {
+      syncImportantNotificationsAndBadge(true);
+      renderNotificationsModal();
+      toast(granted ? 'Notification sent to status bar' : 'Enable Notifications in phone settings to receive alerts');
+    });
+  });
   document.getElementById('headerThemeBtn')?.addEventListener('click', toggleTheme);
   document.getElementById('loginThemeBtn')?.addEventListener('click', toggleTheme);
   document.getElementById('loginForm')?.addEventListener('submit', (e) => {
@@ -988,6 +1043,9 @@ function wireEvents(): void {
       prefillSetupModal();
       openSheet('sheetSetup');
     }
+    void requestNativeNotificationPermission().finally(() => {
+      syncImportantNotificationsAndBadge(false);
+    });
   });
 
   // Navigation & Close buttons
@@ -2073,13 +2131,22 @@ function openLicenseModal(): void {
 }
 
 function exportBackupJson(targetPkg: '' | 'com.whatsapp' | 'com.google.android.apps.docs' = ''): void {
+  const todayIso = new Date().toISOString().slice(0, 10);
+  state.settings.lastBackupDate = todayIso;
+  saveState();
   const json = JSON.stringify(state, null, 2);
-  const fileName = `medcare-backup-${new Date().toISOString().slice(0, 10)}.json`;
+  const fileName = `medcare-backup-${todayIso}.json`;
   if (!targetPkg && saveBackupToDownloads(json, fileName, 'application/json')) {
+    renderHome();
+    renderMore();
+    syncImportantNotificationsAndBadge(false);
     toast(`Saved backup to Downloads/MedCare/${fileName}`);
     return;
   }
   const usedNative = shareOrDownloadJson(json, fileName, 'MedCare Billing Backup', targetPkg);
+  renderHome();
+  renderMore();
+  syncImportantNotificationsAndBadge(false);
   if (!usedNative && !targetPkg) toast('Exported JSON backup');
 }
 
@@ -2087,16 +2154,112 @@ function triggerDailyDriveBackup(): void {
   state.settings.lastBackupDate = new Date().toISOString().slice(0, 10);
   saveState();
   exportBackupJson('com.google.android.apps.docs');
-  renderHome();
-  renderMore();
   toast('Backup ready for Google Drive (' + state.settings.lastBackupDate + ')');
+}
+
+function handleNotificationAction(action: NotificationAction): void {
+  closeSheet('sheetNotifications');
+  if (action === 'license') {
+    openLicenseModal();
+  } else if (action === 'backup') {
+    exportBackupJson('');
+  } else if (action === 'stock_expiring') {
+    stockFilter = 'expiring';
+    switchTab('stock');
+  } else if (action === 'stock_low') {
+    stockFilter = 'low';
+    switchTab('stock');
+  } else if (action === 'purchases_due') {
+    moreSection = 'purchases';
+    purchaseFilter = 'due';
+    switchTab('more');
+  } else if (action === 'khata_due') {
+    khataFilter = 'due';
+    switchTab('khata');
+  }
+}
+
+function renderNotificationsModal(): void {
+  const summary = buildImportantNotifications(state, licenseStatus);
+  const allowed = hasNativeNotificationPermission();
+  const statusEl = document.getElementById('notifPermStatusText');
+  const allowBtn = document.getElementById('enablePhoneNotifBtn') as HTMLButtonElement | null;
+  const chk = document.getElementById('chkDailyNotifPref') as HTMLInputElement | null;
+  if (statusEl) {
+    statusEl.textContent = allowed
+      ? 'Allowed • Important alerts & 8:30 PM backup reminders active'
+      : 'Not granted yet • Tap Allow Alerts for phone notifications';
+  }
+  if (allowBtn) {
+    allowBtn.style.display = allowed ? 'none' : 'inline-flex';
+  }
+  if (chk) {
+    chk.checked = state.settings.dailyDriveBackup;
+  }
+
+  const list = document.getElementById('notifCenterList');
+  if (!list) return;
+  if (summary.items.length === 0) {
+    list.innerHTML =
+      '<div class="empty-box"><div style="font-size:20px;">✅</div><strong style="font-size:12px;">All Clear!</strong><div class="muted">Backup is up to date and no urgent stock, expiry, or due alerts right now.</div></div>';
+    return;
+  }
+  list.innerHTML = summary.items
+    .map(
+      (n) => `<div class="notif-card ${n.severity}">
+        <div style="min-width:0;">
+          <div style="font-size:12px; font-weight:700;">${n.icon} ${esc(n.title)}</div>
+          <div class="muted" style="margin-top:2px;">${esc(n.detail)}</div>
+        </div>
+        <button type="button" class="btn ${n.severity === 'critical' ? 'btn-danger' : 'btn-primary'}" style="height:28px; font-size:10px; padding:0 9px; flex-shrink:0;" data-notif-act="${n.action}">${esc(n.actionLabel)}</button>
+      </div>`
+    )
+    .join('');
+  list.querySelectorAll<HTMLElement>('[data-notif-act]').forEach((btn) =>
+    btn.addEventListener('click', () => handleNotificationAction(btn.dataset.notifAct as NotificationAction))
+  );
+}
+
+function openNotificationsModal(): void {
+  renderNotificationsModal();
+  openSheet('sheetNotifications');
+}
+
+function syncImportantNotificationsAndBadge(forceNotifyNow = false): void {
+  const summary = buildImportantNotifications(state, licenseStatus);
+  const badge = document.getElementById('headerNotifBadge');
+  if (badge) {
+    const count = summary.urgentCount > 0 ? summary.urgentCount : summary.totalCount;
+    badge.style.display = count > 0 ? 'inline-flex' : 'none';
+    badge.textContent = count > 9 ? '9+' : String(count);
+  }
+  const barText = document.getElementById('dailyBackupBarText');
+  if (barText) {
+    const backupItem = summary.items.find((i) => i.id === 'backup_due');
+    if (backupItem) barText.textContent = backupItem.title;
+  }
+  if (loggedIn || forceNotifyNow) {
+    syncNativeImportantAlerts(
+      summary.pushTitle,
+      summary.pushBody,
+      summary.fingerprint,
+      summary.backupDue,
+      state.settings.lastBackupDate,
+      state.settings.dailyDriveBackup,
+      forceNotifyNow
+    );
+  }
 }
 
 function renderHome(): void {
   const todayIso = new Date().toISOString().slice(0, 10);
   const curMonth = todayIso.slice(0, 7);
   const bar = document.getElementById('dailyBackupBar')!;
-  bar.style.display = state.settings.dailyDriveBackup && state.settings.lastBackupDate !== todayIso ? 'flex' : 'none';
+  const hasData = state.bills.length > 0 || state.products.length > 0 || state.purchases.length > 0;
+  const backupDue =
+    (!state.settings.lastBackupDate && hasData) ||
+    (state.settings.dailyDriveBackup && state.settings.lastBackupDate !== todayIso);
+  bar.style.display = backupDue ? 'flex' : 'none';
 
   const todaySales = state.bills
     .filter((b) => b.dateIso === todayIso && b.docType === 'TAX_INVOICE')
@@ -2924,6 +3087,7 @@ function renderMore(): void {
       state.settings.dailyDriveBackup = (e.target as HTMLInputElement).checked;
       saveState();
       renderHome();
+      syncImportantNotificationsAndBadge(false);
     });
     document.getElementById('btnDriveNow')?.addEventListener('click', triggerDailyDriveBackup);
     document.getElementById('btnWhatsAppBackup')?.addEventListener('click', () => exportBackupJson('com.whatsapp'));
@@ -2971,6 +3135,7 @@ function renderAll(): void {
   renderStock();
   renderKhata();
   renderMore();
+  syncImportantNotificationsAndBadge(false);
 }
 
 void initSafeAreaAndBars();

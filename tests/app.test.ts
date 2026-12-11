@@ -28,6 +28,7 @@ import {
 } from '../src/core/license.ts';
 import { createFreshState, createSampleDemoData } from '../src/core/demoData.ts';
 import { parseMedCareBackupJson } from '../src/core/backup.ts';
+import { buildImportantNotifications } from '../src/core/notifications.ts';
 import { searchOfflineCatalog } from '../src/core/catalog.ts';
 import { addExpense, deleteExpense } from '../src/core/expenses.ts';
 import { parsePurchaseCsvOrText } from '../src/core/purchaseImport.ts';
@@ -528,4 +529,54 @@ test('MedCare JSON backup round-trip, BOM, wrapper & invalid JSON handling', () 
   const r5 = parseMedCareBackupJson(JSON.stringify([{ key: 'VCK1.abc.def' }]));
   assert.equal(r5.ok, false);
   if (!r5.ok) assert.match(r5.error, /KeyGen/i);
+});
+
+test('Important Notifications: Backup due, License expiry, Expired/Low stock & Dues', () => {
+  const now = new Date('2026-12-11T12:00:00Z');
+  const todayIso = '2026-12-11';
+  const demo = createSampleDemoData(now);
+  saveProduct(demo, {
+    name: 'Old Cough Syrup',
+    brand: 'Test',
+    category: 'Syrups & Drops',
+    hsn: '3004',
+    gstRate: 12,
+    purchaseUnit: 'Box',
+    saleUnit: 'Bottle',
+    conversionFactor: 1,
+    currentStock: 0,
+    minStockAlert: 5,
+    purchasePrice: 40,
+    mrp: 70,
+    salePrice: 65,
+    wholesalePrice: 55,
+    clinicPrice: 58,
+    batchNo: 'EX-1',
+    expiryDate: '2025-01',
+    rack: '',
+    barcode: '',
+    isRx: false,
+    trackSerial: false,
+  });
+
+  const summary = buildImportantNotifications(
+    demo,
+    { required: true, active: true, deviceId: 'MC-1111-2222-3333', daysLeft: 1 },
+    now
+  );
+  assert.equal(summary.backupDue, true);
+  assert.ok(summary.urgentCount >= 2);
+  assert.ok(summary.items.some((i) => i.id === 'license_expiry' && i.severity === 'critical'));
+  assert.ok(summary.items.some((i) => i.id === 'backup_due'));
+  assert.ok(summary.items.some((i) => i.id === 'low_stock'));
+
+  // Marking lastBackupDate as today clears backupDue
+  demo.settings.lastBackupDate = todayIso;
+  const afterBackup = buildImportantNotifications(
+    demo,
+    { required: true, active: true, deviceId: 'MC-1111-2222-3333', daysLeft: 100 },
+    now
+  );
+  assert.equal(afterBackup.backupDue, false);
+  assert.ok(!afterBackup.items.some((i) => i.id === 'license_expiry'));
 });

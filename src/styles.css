@@ -188,7 +188,41 @@ body,
   font-size: 15px;
   cursor: pointer;
   flex-shrink: 0;
+  position: relative;
 }
+
+.icon-badge {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: #ef4444;
+  color: #ffffff;
+  font-size: 9px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1.5px solid #0f172a;
+}
+
+.notif-card {
+  border: 1px solid var(--border);
+  border-left-width: 4px;
+  border-radius: 12px;
+  padding: 10px;
+  background: var(--surface);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.notif-card.critical { border-left-color: var(--danger); background: var(--danger-soft); }
+.notif-card.warn { border-left-color: var(--warn); background: var(--warn-soft); }
+.notif-card.info { border-left-color: var(--primary); }
 
 .content {
   flex: 1;
