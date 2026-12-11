@@ -1,16 +1,20 @@
 import './styles.css';
 import {
+  consumeExternalImportJson,
   copyTextNative,
   directPrintA4,
   getDeviceId,
   initSafeAreaAndBars,
   isActivationRequired,
   isDemoMode,
+  pickNativeBackupJson,
+  saveBackupToDownloads,
   shareOrDownloadFile,
   shareOrDownloadJson,
   startVoiceSearch,
 } from './bridges/native';
 import { changeCredentials, verifyLogin } from './core/auth';
+import { parseMedCareBackupJson } from './core/backup';
 import {
   calculateBillSummary,
   convertEstimateToInvoice,
@@ -70,7 +74,10 @@ let khataFilter: 'all' | 'due' | 'doctor' = 'all';
 let moreSection: 'bills' | 'purchases' | 'expenses' | 'reports' | 'gst' | 'settings' = 'bills';
 let purchaseFilter: 'all' | 'due' = 'all';
 let billHistoryFilter: 'ALL' | DocType = 'ALL';
+let billMonthFilter = new Date().toISOString().slice(0, 7);
+let billHistoryQuery = '';
 let selectedReportId: ReportId = 'daily_sales';
+let reportMonthFilter = new Date().toISOString().slice(0, 7);
 let gstrMonthFilter = new Date().toISOString().slice(0, 7);
 
 let draftDocType: DocType = 'TAX_INVOICE';
@@ -91,6 +98,7 @@ let lastCatalogSearchTerm = '';
 let activeScanner: ScannerSession | null = null;
 let scanTargetContext: 'bill' | 'stock' = 'bill';
 let scannedCatalogMatch: CatalogItem | null = null;
+let pendingExternalJson = '';
 
 function loadState(): void {
   const raw = localStorage.getItem(STATE_KEY);
@@ -343,10 +351,30 @@ function mountShell(): void {
         </div>
 
         <div class="kpi-grid-4">
-          <div class="kpi-box"><div class="kpi-label">Today Sales</div><div class="kpi-val" id="kpiSales">₹0</div></div>
-          <div class="kpi-box"><div class="kpi-label">Bills / Pur</div><div class="kpi-val" id="kpiCounts">0 / 0</div></div>
-          <div class="kpi-box"><div class="kpi-label">Khata Due</div><div class="kpi-val" id="kpiKhata" style="color:var(--warn)">₹0</div></div>
-          <div class="kpi-box"><div class="kpi-label">Alerts</div><div class="kpi-val" id="kpiAlerts" style="color:var(--danger)">0</div></div>
+          <button type="button" class="kpi-box" id="kpiBtnSales"><div class="kpi-label">Today Sales</div><div class="kpi-val" id="kpiSales">₹0</div><div class="kpi-sub">Report ↗</div></button>
+          <button type="button" class="kpi-box" id="kpiBtnCounts"><div class="kpi-label">Bills / Pur</div><div class="kpi-val" id="kpiCounts">0 / 0</div><div class="kpi-sub">Bills ↗</div></button>
+          <button type="button" class="kpi-box" id="kpiBtnKhata"><div class="kpi-label">Khata Due</div><div class="kpi-val" id="kpiKhata" style="color:var(--warn)">₹0</div><div class="kpi-sub">Khata ↗</div></button>
+          <button type="button" class="kpi-box" id="kpiBtnAlerts"><div class="kpi-label">Alerts</div><div class="kpi-val" id="kpiAlerts" style="color:var(--danger)">0</div><div class="kpi-sub">Check ↗</div></button>
+        </div>
+
+        <!-- Dashboard Insight Widgets (Clickable Redirects) -->
+        <div class="insight-strip">
+          <button type="button" class="insight-card" id="insMonthSalesBtn">
+            <div><div class="l">This Month Sales</div><div class="v" id="insMonthSales">₹0</div></div>
+            <span class="go">↗</span>
+          </button>
+          <button type="button" class="insight-card" id="insMonthPurBtn">
+            <div><div class="l">Supplier Due</div><div class="v" id="insSupplierDue" style="color:var(--danger)">₹0</div></div>
+            <span class="go">↗</span>
+          </button>
+          <button type="button" class="insight-card" id="insMonthExpBtn">
+            <div><div class="l">Month Expenses</div><div class="v" id="insMonthExp">₹0</div></div>
+            <span class="go">↗</span>
+          </button>
+          <button type="button" class="insight-card" id="insStockValBtn">
+            <div><div class="l">Stock Worth (Sale)</div><div class="v" id="insStockVal" style="color:var(--accent)">₹0</div></div>
+            <span class="go">↗</span>
+          </button>
         </div>
 
         <div class="action-grid">
@@ -514,7 +542,15 @@ function mountShell(): void {
           <video id="scannerVideo" playsinline muted></video>
           <div class="scanner-line"></div>
         </div>
-        <div class="muted" id="scannerStatus" style="margin-bottom:8px;">Point camera at medicine/cosmetic barcode...</div>
+        <div class="zoom-bar">
+          <span class="badge ok" id="scanZoomBadge">Auto Zoom 1.4x</span>
+          <input id="scanZoomSlider" type="range" min="1" max="4" step="0.2" value="1.4" />
+          <button type="button" class="btn btn-outline" style="height:26px; font-size:10px; padding:0 7px;" id="scanAutoZoomBtn">Auto</button>
+          <button type="button" class="btn btn-outline" style="height:26px; font-size:10px; padding:0 7px;" data-szoom="2">2x</button>
+          <button type="button" class="btn btn-outline" style="height:26px; font-size:10px; padding:0 7px;" data-szoom="3">3x</button>
+          <button type="button" class="btn btn-outline" style="height:26px; font-size:10px; padding:0 7px;" id="scanTorchBtn">🔦</button>
+        </div>
+        <div class="muted" id="scannerStatus" style="margin-bottom:8px;">Auto-zoom active for short &amp; tiny medicine barcodes...</div>
         <form id="manualBarcodeForm" style="display:flex; gap:6px; margin-bottom:10px;">
           <input id="manualBarcodeInput" type="text" placeholder="Or type / paste barcode number..." style="flex:1;" />
           <button type="submit" class="btn btn-primary">Lookup</button>
@@ -944,7 +980,11 @@ function wireEvents(): void {
     }
     loggedIn = true;
     document.getElementById('loginOverlay')!.style.display = 'none';
-    if (!state.setupCompleted) {
+    if (pendingExternalJson) {
+      const jsonToImport = pendingExternalJson;
+      pendingExternalJson = '';
+      processExternalBackupJson(jsonToImport);
+    } else if (!state.setupCompleted) {
       prefillSetupModal();
       openSheet('sheetSetup');
     }
@@ -1015,7 +1055,44 @@ function wireEvents(): void {
     toast('Shop profile saved');
   });
 
-  // Home shortcuts
+  // Home shortcuts & clickable KPI/Insight redirects
+  document.getElementById('kpiBtnSales')?.addEventListener('click', () => {
+    moreSection = 'reports';
+    selectedReportId = 'daily_sales';
+    switchTab('more');
+  });
+  document.getElementById('kpiBtnCounts')?.addEventListener('click', () => {
+    moreSection = 'bills';
+    switchTab('more');
+  });
+  document.getElementById('kpiBtnKhata')?.addEventListener('click', () => {
+    khataFilter = 'due';
+    switchTab('khata');
+  });
+  document.getElementById('kpiBtnAlerts')?.addEventListener('click', () => {
+    stockFilter = 'expiring';
+    switchTab('stock');
+  });
+  document.getElementById('insMonthSalesBtn')?.addEventListener('click', () => {
+    moreSection = 'bills';
+    billMonthFilter = new Date().toISOString().slice(0, 7);
+    switchTab('more');
+  });
+  document.getElementById('insMonthPurBtn')?.addEventListener('click', () => {
+    moreSection = 'purchases';
+    purchaseFilter = 'due';
+    switchTab('more');
+  });
+  document.getElementById('insMonthExpBtn')?.addEventListener('click', () => {
+    moreSection = 'expenses';
+    switchTab('more');
+  });
+  document.getElementById('insStockValBtn')?.addEventListener('click', () => {
+    moreSection = 'reports';
+    selectedReportId = 'stock_valuation';
+    switchTab('more');
+  });
+
   document.getElementById('homeBackupNowBtn')?.addEventListener('click', triggerDailyDriveBackup);
   document.getElementById('homeAddStockBtn')?.addEventListener('click', () => openProductModal());
   document.getElementById('homeAddPurchaseBtn')?.addEventListener('click', () => openPurchaseModal());
@@ -1106,6 +1183,23 @@ function wireEvents(): void {
 
   document.getElementById('billScanBtn')?.addEventListener('click', () => openScannerModal('bill'));
   document.getElementById('stockScanBtn')?.addEventListener('click', () => openScannerModal('stock'));
+  document.getElementById('scanAutoZoomBtn')?.addEventListener('click', () => {
+    activeScanner?.setAutoZoom(true);
+    toast('Auto Zoom enabled');
+  });
+  document.querySelectorAll<HTMLElement>('[data-szoom]').forEach((b) =>
+    b.addEventListener('click', () => {
+      activeScanner?.setZoom(Number(b.dataset.szoom || 2));
+    })
+  );
+  document.getElementById('scanZoomSlider')?.addEventListener('input', (e) => {
+    activeScanner?.setZoom(Number((e.target as HTMLInputElement).value || 1.4));
+  });
+  document.getElementById('scanTorchBtn')?.addEventListener('click', async () => {
+    if (!activeScanner) return;
+    const on = await activeScanner.toggleTorch();
+    document.getElementById('scanTorchBtn')!.textContent = on ? '🔦 ON' : '🔦';
+  });
   document.getElementById('manualBarcodeForm')?.addEventListener('submit', (e) => {
     e.preventDefault();
     const code = (document.getElementById('manualBarcodeInput') as HTMLInputElement).value.trim();
@@ -1397,36 +1491,27 @@ function wireEvents(): void {
 
   // Import JSON backup
   document.getElementById('importJsonInput')?.addEventListener('change', (e) => {
-    const f = (e.target as HTMLInputElement).files?.[0];
+    const input = e.target as HTMLInputElement;
+    const f = input.files?.[0];
     if (!f) return;
-    const r = new FileReader();
-    r.onload = () => {
-      try {
-        const parsed = JSON.parse(String(r.result || '')) as Partial<AppState>;
-        if (!parsed || !Array.isArray(parsed.products) || !Array.isArray(parsed.bills)) {
-          toast('Invalid MedCare backup JSON');
-          return;
-        }
-        const base = createFreshState();
-        state = {
-          ...base,
-          ...parsed,
-          auth: { ...base.auth, ...(parsed.auth || {}) },
-          settings: { ...base.settings, ...(parsed.settings || {}) },
-          counters: { ...base.counters, ...(parsed.counters || {}) },
-          expenses: Array.isArray(parsed.expenses) ? parsed.expenses : [],
-        };
-        saveState();
-        applyTheme(state.settings.theme);
-        renderAll();
-        toast('Backup restored successfully!');
-      } catch {
-        toast('Failed to parse backup file');
-      }
-    };
-    r.readAsText(f);
-    (e.target as HTMLInputElement).value = '';
+    const handleText = (txt: string) => restoreBackupFromJsonString(txt, false);
+    if (typeof f.text === 'function') {
+      f.text()
+        .then(handleText)
+        .catch(() => {
+          const r = new FileReader();
+          r.onload = () => handleText(String(r.result || ''));
+          r.readAsText(f);
+        });
+    } else {
+      const r = new FileReader();
+      r.onload = () => handleText(String(r.result || ''));
+      r.readAsText(f);
+    }
+    input.value = '';
   });
+
+  window.__onAndroidExternalJson = () => checkExternalAndroidJson();
 
   window.handleAndroidBack = () => {
     const openModals = Array.from(document.querySelectorAll('.sheet-backdrop.open'));
@@ -1476,15 +1561,28 @@ async function openScannerModal(target: 'bill' | 'stock'): Promise<void> {
 
   const videoEl = document.getElementById('scannerVideo') as HTMLVideoElement;
   stopActiveScanner();
-  activeScanner = await startBarcodeScanner(
-    videoEl,
-    (code) => handleScannedOrEnteredBarcode(code),
-    (errMsg) => {
+  activeScanner = await startBarcodeScanner(videoEl, {
+    onDetected: (code) => handleScannedOrEnteredBarcode(code),
+    onError: (errMsg) => {
       document.getElementById('scannerStatus')!.textContent = errMsg;
-    }
-  );
+    },
+    onZoomChange: (zoom, isAuto, torchOn) => {
+      const badge = document.getElementById('scanZoomBadge');
+      const slider = document.getElementById('scanZoomSlider') as HTMLInputElement | null;
+      const torchBtn = document.getElementById('scanTorchBtn');
+      if (badge) badge.textContent = `${isAuto ? 'Auto Zoom' : 'Zoom'} ${zoom}x`;
+      if (slider) slider.value = String(zoom);
+      if (torchBtn) torchBtn.textContent = torchOn ? '🔦 ON' : '🔦';
+    },
+  });
   if (activeScanner) {
-    document.getElementById('scannerStatus')!.textContent = 'Camera active — align barcode inside box';
+    const caps = activeScanner.getCapabilitiesInfo();
+    const slider = document.getElementById('scanZoomSlider') as HTMLInputElement | null;
+    if (slider) {
+      slider.min = String(caps.minZoom);
+      slider.max = String(caps.maxZoom);
+    }
+    document.getElementById('scannerStatus')!.textContent = 'Auto-zoom scanning — hold steady over barcode';
   }
 }
 
@@ -1977,6 +2075,10 @@ function openLicenseModal(): void {
 function exportBackupJson(targetPkg: '' | 'com.whatsapp' | 'com.google.android.apps.docs' = ''): void {
   const json = JSON.stringify(state, null, 2);
   const fileName = `medcare-backup-${new Date().toISOString().slice(0, 10)}.json`;
+  if (!targetPkg && saveBackupToDownloads(json, fileName, 'application/json')) {
+    toast(`Saved backup to Downloads/MedCare/${fileName}`);
+    return;
+  }
   const usedNative = shareOrDownloadJson(json, fileName, 'MedCare Billing Backup', targetPkg);
   if (!usedNative && !targetPkg) toast('Exported JSON backup');
 }
@@ -1992,6 +2094,7 @@ function triggerDailyDriveBackup(): void {
 
 function renderHome(): void {
   const todayIso = new Date().toISOString().slice(0, 10);
+  const curMonth = todayIso.slice(0, 7);
   const bar = document.getElementById('dailyBackupBar')!;
   bar.style.display = state.settings.dailyDriveBackup && state.settings.lastBackupDate !== todayIso ? 'flex' : 'none';
 
@@ -2005,10 +2108,27 @@ function renderHome(): void {
     (p) => p.currentStock <= p.minStockAlert || getExpiryStatus(p.expiryDate) !== 'OK'
   ).length;
 
+  const monthSales =
+    state.bills
+      .filter((b) => b.dateIso.startsWith(curMonth) && b.docType === 'TAX_INVOICE')
+      .reduce((s, b) => s + b.summary.grandTotal, 0) -
+    state.bills
+      .filter((b) => b.dateIso.startsWith(curMonth) && b.docType === 'CREDIT_NOTE')
+      .reduce((s, b) => s + b.summary.grandTotal, 0);
+  const supplierDue = state.purchases.reduce((s, p) => s + p.balanceDue, 0);
+  const monthExp = state.expenses
+    .filter((e) => e.dateIso.startsWith(curMonth))
+    .reduce((s, e) => s + e.amount, 0);
+  const stockSaleWorth = state.products.reduce((s, p) => s + p.currentStock * p.salePrice, 0);
+
   document.getElementById('kpiSales')!.textContent = fmt(todaySales - returnsToday);
   document.getElementById('kpiCounts')!.textContent = `${state.bills.length} / ${state.purchases.length}`;
   document.getElementById('kpiKhata')!.textContent = fmt(state.customers.reduce((s, c) => s + c.balance, 0));
   document.getElementById('kpiAlerts')!.textContent = String(alerts);
+  document.getElementById('insMonthSales')!.textContent = fmt(monthSales);
+  document.getElementById('insSupplierDue')!.textContent = fmt(supplierDue);
+  document.getElementById('insMonthExp')!.textContent = fmt(monthExp);
+  document.getElementById('insStockVal')!.textContent = fmt(stockSaleWorth);
   document.getElementById('homeExpirySub')!.textContent = alerts > 0 ? `${alerts} alert(s)` : 'All Reports';
 
   const zone = document.getElementById('homeRecentZone')!;
@@ -2192,13 +2312,21 @@ function renderStock(): void {
               ? '<span class="badge warn">Near Exp</span>'
               : '';
         const lowBadge = p.currentStock <= p.minStockAlert ? '<span class="badge warn">Low</span>' : '';
+        const conv = Math.max(1, p.conversionFactor || 1);
+        const purEq = round2(p.currentStock / conv);
+        const purUnitRate = round2(p.purchasePrice * conv);
         return `<div class="row-card">
           <div class="row-top">
             <div>
               <strong style="font-size:13px;">${esc(p.name)}</strong> ${p.isRx ? '<span class="badge rx">Rx</span>' : ''} ${expBadge} ${lowBadge}
-              <div class="muted">${esc(p.category)} • 1 ${esc(p.purchaseUnit)}=${p.conversionFactor} ${esc(p.saleUnit)}${p.rack ? ' • Rack:' + esc(p.rack) : ''}${p.batchNo ? ' • B:' + esc(p.batchNo) : ''}${p.expiryDate ? ' • Exp:' + esc(p.expiryDate) : ''}</div>
+              <div class="muted">${esc(p.category)} • <strong>Pur Unit:</strong> ${esc(p.purchaseUnit)} (${fmt(purUnitRate)}) • <strong>Sale Unit:</strong> ${esc(p.saleUnit)} (${fmt(p.salePrice)})</div>
+              <div class="muted">1 ${esc(p.purchaseUnit)} = ${conv} ${esc(p.saleUnit)}${p.rack ? ' • Rack:' + esc(p.rack) : ''}${p.batchNo ? ' • B:' + esc(p.batchNo) : ''}${p.expiryDate ? ' • Exp:' + esc(p.expiryDate) : ''}</div>
             </div>
-            <div style="text-align:right;"><strong style="color:var(--primary)">${fmt(p.salePrice)}</strong><div class="muted">${p.currentStock} ${esc(p.saleUnit)}</div></div>
+            <div style="text-align:right; flex-shrink:0;">
+              <strong style="color:var(--primary)">${fmt(p.salePrice)}</strong>
+              <div class="muted"><strong>${p.currentStock}</strong> ${esc(p.saleUnit)}</div>
+              ${conv > 1 ? `<div class="muted" style="font-size:10px;">(${purEq} ${esc(p.purchaseUnit)})</div>` : ''}
+            </div>
           </div>
           <div style="display:flex; gap:6px; justify-content:flex-end;">
             <button type="button" class="btn btn-outline" style="height:28px;font-size:11px;" data-stock-adj="${p.id}:-1">-1</button>
@@ -2348,17 +2476,38 @@ function renderMore(): void {
   const zone = document.getElementById('moreContentZone')!;
 
   if (moreSection === 'bills') {
-    const filtered = state.bills.filter((b) => billHistoryFilter === 'ALL' || b.docType === billHistoryFilter);
+    const q = billHistoryQuery.trim().toLowerCase();
+    const filtered = state.bills.filter((b) => {
+      if (billHistoryFilter !== 'ALL' && b.docType !== billHistoryFilter) return false;
+      if (billMonthFilter && !b.dateIso.startsWith(billMonthFilter)) return false;
+      return !q || b.docNo.toLowerCase().includes(q) || b.customerName.toLowerCase().includes(q) || b.customerPhone.includes(q);
+    });
+    const mInv = filtered.filter((b) => b.docType === 'TAX_INVOICE');
+    const mRet = filtered.filter((b) => b.docType === 'CREDIT_NOTE');
+    const mNetSales = round2(mInv.reduce((s, b) => s + b.summary.grandTotal, 0) - mRet.reduce((s, b) => s + b.summary.grandTotal, 0));
+    const mGst = round2(mInv.reduce((s, b) => s + b.summary.totalGst, 0) - mRet.reduce((s, b) => s + b.summary.totalGst, 0));
+
     zone.innerHTML = `
-      <div class="pill-row">
-        <button type="button" class="pill ${billHistoryFilter === 'ALL' ? 'active' : ''}" data-bf="ALL">All</button>
-        <button type="button" class="pill ${billHistoryFilter === 'TAX_INVOICE' ? 'active' : ''}" data-bf="TAX_INVOICE">Invoices</button>
-        <button type="button" class="pill ${billHistoryFilter === 'ESTIMATE' ? 'active' : ''}" data-bf="ESTIMATE">Estimates</button>
-        <button type="button" class="pill ${billHistoryFilter === 'CREDIT_NOTE' ? 'active' : ''}" data-bf="CREDIT_NOTE">Returns</button>
+      <div class="card" style="padding:8px;">
+        <div style="display:flex; gap:6px; align-items:center; margin-bottom:6px;">
+          <input id="billMonthInput" type="month" value="${esc(billMonthFilter)}" style="flex:1;" />
+          <button type="button" class="btn btn-outline" style="height:36px;" id="billAllMonthBtn">${billMonthFilter ? 'All Months' : 'Showing All'}</button>
+        </div>
+        <input id="billHistSearchInput" type="text" value="${esc(billHistoryQuery)}" placeholder="Search bill no, party or phone..." style="margin-bottom:6px;" />
+        <div class="pill-row">
+          <button type="button" class="pill ${billHistoryFilter === 'ALL' ? 'active' : ''}" data-bf="ALL">All</button>
+          <button type="button" class="pill ${billHistoryFilter === 'TAX_INVOICE' ? 'active' : ''}" data-bf="TAX_INVOICE">Invoices</button>
+          <button type="button" class="pill ${billHistoryFilter === 'ESTIMATE' ? 'active' : ''}" data-bf="ESTIMATE">Estimates</button>
+          <button type="button" class="pill ${billHistoryFilter === 'CREDIT_NOTE' ? 'active' : ''}" data-bf="CREDIT_NOTE">Returns</button>
+        </div>
+      </div>
+      <div class="kpi-grid-2">
+        <div class="kpi-box"><div class="kpi-label">Filtered Net (${filtered.length})</div><div class="kpi-val">${fmt(mNetSales)}</div></div>
+        <div class="kpi-box"><div class="kpi-label">Filtered GST</div><div class="kpi-val">${fmt(mGst)}</div></div>
       </div>
       ${
         filtered.length === 0
-          ? '<div class="empty-box"><div class="muted">No bills in this filter.</div></div>'
+          ? '<div class="empty-box"><div class="muted">No bills in this month/filter.</div></div>'
           : filtered
               .map(
                 (b) => `<div class="row-card">
@@ -2379,6 +2528,18 @@ function renderMore(): void {
               .join('')
       }`;
 
+    document.getElementById('billMonthInput')?.addEventListener('change', (e) => {
+      billMonthFilter = (e.target as HTMLInputElement).value;
+      renderMore();
+    });
+    document.getElementById('billAllMonthBtn')?.addEventListener('click', () => {
+      billMonthFilter = '';
+      renderMore();
+    });
+    document.getElementById('billHistSearchInput')?.addEventListener('input', (e) => {
+      billHistoryQuery = (e.target as HTMLInputElement).value;
+      renderMore();
+    });
     zone.querySelectorAll<HTMLElement>('[data-bf]').forEach((b) =>
       b.addEventListener('click', () => {
         billHistoryFilter = b.dataset.bf as typeof billHistoryFilter;
@@ -2526,9 +2687,13 @@ function renderMore(): void {
       })
     );
   } else if (moreSection === 'reports') {
-    const rep = buildReport(state, selectedReportId);
+    const rep = buildReport(state, selectedReportId, reportMonthFilter);
     zone.innerHTML = `
       <div class="card">
+        <div style="display:flex; gap:6px; align-items:center; margin-bottom:6px;">
+          <input id="reportMonthInput" type="month" value="${esc(reportMonthFilter)}" style="flex:1;" />
+          <button type="button" class="btn btn-outline" id="reportAllMonthBtn">${reportMonthFilter ? 'All Months' : 'Showing All'}</button>
+        </div>
         <label for="reportPicker">Select Medical Store Report (15 Reports)</label>
         <div style="display:flex; gap:6px; margin-top:4px;">
           <select id="reportPicker" style="flex:1;">
@@ -2548,7 +2713,7 @@ function renderMore(): void {
         <strong style="font-size:12px;">${esc(rep.title)}</strong>
         ${
           rep.rows.length === 0
-            ? '<div class="muted" style="margin-top:8px;">No records for this report yet.</div>'
+            ? '<div class="muted" style="margin-top:8px;">No records for this period/report yet.</div>'
             : `<table class="gst-table">
                 <thead><tr>${rep.columns.map((c) => `<th>${esc(c)}</th>`).join('')}</tr></thead>
                 <tbody>${rep.rows.slice(0, 60).map((r) => `<tr>${r.map((cell) => `<td>${esc(cell)}</td>`).join('')}</tr>`).join('')}</tbody>
@@ -2556,6 +2721,14 @@ function renderMore(): void {
         }
       </div>`;
 
+    document.getElementById('reportMonthInput')?.addEventListener('change', (e) => {
+      reportMonthFilter = (e.target as HTMLInputElement).value;
+      renderMore();
+    });
+    document.getElementById('reportAllMonthBtn')?.addEventListener('click', () => {
+      reportMonthFilter = '';
+      renderMore();
+    });
     document.getElementById('reportPicker')?.addEventListener('change', (e) => {
       selectedReportId = (e.target as HTMLSelectElement).value as ReportId;
       renderMore();
@@ -2755,9 +2928,10 @@ function renderMore(): void {
     document.getElementById('btnDriveNow')?.addEventListener('click', triggerDailyDriveBackup);
     document.getElementById('btnWhatsAppBackup')?.addEventListener('click', () => exportBackupJson('com.whatsapp'));
     document.getElementById('btnExportJson')?.addEventListener('click', () => exportBackupJson(''));
-    document.getElementById('btnImportJson')?.addEventListener('click', () =>
-      document.getElementById('importJsonInput')?.click()
-    );
+    document.getElementById('btnImportJson')?.addEventListener('click', () => {
+      if (pickNativeBackupJson()) return;
+      document.getElementById('importJsonInput')?.click();
+    });
     document.getElementById('btnLoadDemo')?.addEventListener('click', () => {
       state = createSampleDemoData();
       saveState();
@@ -2806,3 +2980,46 @@ wireEvents();
 applyTheme(state.settings.theme);
 refreshLicense();
 renderAll();
+checkExternalAndroidJson();
+
+function restoreBackupFromJsonString(rawJson: string, askConfirm: boolean): void {
+  const res = parseMedCareBackupJson(rawJson);
+  if (!res.ok) {
+    toast(res.error);
+    return;
+  }
+  const restored = res.state;
+  if (
+    askConfirm &&
+    !confirm(
+      `Restore MedCare Backup?\n(${restored.products.length} products, ${restored.bills.length} bills, ${restored.customers.length} Khata parties)`
+    )
+  ) {
+    return;
+  }
+  state = restored;
+  saveState();
+  applyTheme(state.settings.theme);
+  renderAll();
+  toast('Backup restored from JSON file!');
+}
+
+function processExternalBackupJson(rawJson: string): void {
+  if (!rawJson.trim()) return;
+  if (licenseStatus.required && !licenseStatus.active) {
+    pendingExternalJson = rawJson;
+    toast('Activate license first, then login to restore JSON');
+    return;
+  }
+  if (!loggedIn) {
+    pendingExternalJson = rawJson;
+    toast('Login to restore the opened JSON backup');
+    return;
+  }
+  restoreBackupFromJsonString(rawJson, true);
+}
+
+function checkExternalAndroidJson(): void {
+  const incoming = consumeExternalImportJson();
+  if (incoming) processExternalBackupJson(incoming);
+}

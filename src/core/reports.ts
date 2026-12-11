@@ -58,11 +58,19 @@ function toCsv(columns: string[], rows: string[][]): string {
   return [columns.map(escCsv).join(','), ...rows.map((r) => r.map(escCsv).join(','))].join('\n');
 }
 
-export function buildReport(state: AppState, reportId: ReportId): ReportOutput {
-  const invs = state.bills.filter((b) => b.docType === 'TAX_INVOICE');
-  const returns = state.bills.filter((b) => b.docType === 'CREDIT_NOTE');
+export function buildReport(state: AppState, reportId: ReportId, monthYm: string = ''): ReportOutput {
+  const byMonth = <T extends { dateIso: string }>(arr: T[]) =>
+    monthYm ? arr.filter((x) => x.dateIso.startsWith(monthYm)) : arr;
 
-  let title = REPORT_CATALOG.find((r) => r.id === reportId)?.title || 'Report';
+  const periodBills = byMonth(state.bills);
+  const periodPurchases = byMonth(state.purchases);
+  const periodExpenses = byMonth(state.expenses);
+
+  const invs = periodBills.filter((b) => b.docType === 'TAX_INVOICE');
+  const returns = periodBills.filter((b) => b.docType === 'CREDIT_NOTE');
+
+  const baseTitle = REPORT_CATALOG.find((r) => r.id === reportId)?.title || 'Report';
+  let title = monthYm ? `${baseTitle} (${monthYm})` : baseTitle;
   let kpis: Array<{ label: string; value: string }> = [];
   let columns: string[] = [];
   let rows: string[][] = [];
@@ -228,16 +236,16 @@ export function buildReport(state: AppState, reportId: ReportId): ReportOutput {
 
     case 'purchase_register': {
       columns = ['Date', 'Supplier', 'Ref', 'Total', 'Status'];
-      rows = state.purchases.map((p) => [p.dateDisplay, p.supplierName, p.invoiceRef || '-', fmt(p.totalAmount), p.status]);
+      rows = periodPurchases.map((p) => [p.dateDisplay, p.supplierName, p.invoiceRef || '-', fmt(p.totalAmount), p.status]);
       kpis = [
-        { label: 'Bills', value: String(state.purchases.length) },
-        { label: 'Total', value: fmt(state.purchases.reduce((s, p) => s + p.totalAmount, 0)) },
+        { label: 'Bills', value: String(periodPurchases.length) },
+        { label: 'Total', value: fmt(periodPurchases.reduce((s, p) => s + p.totalAmount, 0)) },
       ];
       break;
     }
 
     case 'supplier_dues': {
-      const dues = state.purchases.filter((p) => p.balanceDue > 0);
+      const dues = periodPurchases.filter((p) => p.balanceDue > 0);
       columns = ['Supplier', 'Ref', 'Total', 'Paid', 'Due'];
       rows = dues.map((p) => [p.supplierName, p.invoiceRef || '-', fmt(p.totalAmount), fmt(p.paidAmount), fmt(p.balanceDue)]);
       kpis = [
@@ -282,11 +290,11 @@ export function buildReport(state: AppState, reportId: ReportId): ReportOutput {
 
     case 'expense_cashflow': {
       const totalReceipts = invs.reduce((s, b) => s + b.paidAmount, 0);
-      const totalPurPaid = state.purchases.reduce((s, p) => s + p.paidAmount, 0);
-      const totalExp = state.expenses.reduce((s, e) => s + e.amount, 0);
+      const totalPurPaid = periodPurchases.reduce((s, p) => s + p.paidAmount, 0);
+      const totalExp = periodExpenses.reduce((s, e) => s + e.amount, 0);
       const netCash = round2(totalReceipts - totalPurPaid - totalExp);
       columns = ['Date', 'Category', 'Title', 'Mode', 'Amount'];
-      rows = state.expenses.map((e) => [e.dateDisplay, e.category, e.title, e.payMode, fmt(e.amount)]);
+      rows = periodExpenses.map((e) => [e.dateDisplay, e.category, e.title, e.payMode, fmt(e.amount)]);
       kpis = [
         { label: 'Total Expenses', value: fmt(totalExp) },
         { label: 'Net Cashflow', value: fmt(netCash) },

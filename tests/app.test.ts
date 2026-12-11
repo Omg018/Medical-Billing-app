@@ -27,6 +27,7 @@ import {
   verifyActivationKey,
 } from '../src/core/license.ts';
 import { createFreshState, createSampleDemoData } from '../src/core/demoData.ts';
+import { parseMedCareBackupJson } from '../src/core/backup.ts';
 import { searchOfflineCatalog } from '../src/core/catalog.ts';
 import { addExpense, deleteExpense } from '../src/core/expenses.ts';
 import { parsePurchaseCsvOrText } from '../src/core/purchaseImport.ts';
@@ -466,20 +467,65 @@ test('TC-11: Medicine catalog search, Daily Expenses, Fast Purchase CSV import, 
   assert.equal(parsed.items[0].selectedUnit, 'PURCHASE');
   assert.equal(parsed.items[0].unitMultiplier, 10);
 
-  // All 15 medical reports execute cleanly
+  // All 15 medical reports execute cleanly (including monthly filter)
   assert.equal(REPORT_CATALOG.length, 15);
+  const month = new Date().toISOString().slice(0, 7);
   for (const meta of REPORT_CATALOG) {
-    const rep = buildReport(st, meta.id);
+    const rep = buildReport(st, meta.id, month);
     assert.ok(rep.columns.length >= 2);
     assert.ok(rep.csvContent.length > 0);
   }
+  const emptyMonthSales = buildReport(st, 'daily_sales', '2099-01');
+  assert.equal(emptyMonthSales.rows.length, 0);
 
   // GSTR-1, GSTR-2, GSTR-3B generation
-  const month = new Date().toISOString().slice(0, 7);
   const g1 = JSON.parse(generateGstr1Package(st, month).json);
   const g2 = JSON.parse(generateGstr2Package(st, month).json);
   const g3b = JSON.parse(generateGstr3BPackage(st, month).json);
   assert.ok(g1.b2cs.length >= 1);
   assert.ok(g2.inwardSupplies.length >= 1);
   assert.ok(typeof g3b.net_tax_payable.total === 'number');
+});
+
+test('MedCare JSON backup round-trip, BOM, wrapper & invalid JSON handling', () => {
+  const demo = createSampleDemoData();
+  const exported = '\uFEFF' + JSON.stringify(demo, null, 2);
+
+  // Direct round-trip with UTF-8 BOM
+  const r1 = parseMedCareBackupJson(exported);
+  assert.equal(r1.ok, true);
+  if (r1.ok) {
+    assert.equal(r1.state.products.length, demo.products.length);
+    assert.equal(r1.state.bills.length, demo.bills.length);
+    assert.equal(r1.state.settings.shopName, demo.settings.shopName);
+  }
+
+  // Wrapped { state: ... } object
+  const r2 = parseMedCareBackupJson(JSON.stringify({ exportedAt: '2026-12-11', state: demo }));
+  assert.equal(r2.ok, true);
+
+  // Legacy mobile-prototype.html export shape
+  const legacy = JSON.stringify({
+    products: [{ id: 1, name: 'Crocin', cat: 'Tablets', rate: 30, stock: 12, batch: 'B1', exp: '2028-01', gst: 12 }],
+    bills: [],
+    customers: [{ id: 1, name: 'Ramesh', bal: 150 }],
+  });
+  const r3 = parseMedCareBackupJson(legacy);
+  assert.equal(r3.ok, true);
+  if (r3.ok) {
+    assert.equal(r3.state.products[0].salePrice, 30);
+    assert.equal(r3.state.products[0].currentStock, 12);
+    assert.equal(r3.state.customers[0].balance, 150);
+  }
+
+  // GSTR export rejected with clear message
+  const gstr1Json = generateGstr1Package(demo, new Date().toISOString().slice(0, 7)).json;
+  const r4 = parseMedCareBackupJson(gstr1Json);
+  assert.equal(r4.ok, false);
+  if (!r4.ok) assert.match(r4.error, /GSTR/i);
+
+  // KeyGen history array rejected cleanly
+  const r5 = parseMedCareBackupJson(JSON.stringify([{ key: 'VCK1.abc.def' }]));
+  assert.equal(r5.ok, false);
+  if (!r5.ok) assert.match(r5.error, /KeyGen/i);
 });

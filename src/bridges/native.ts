@@ -14,12 +14,18 @@ interface AndroidVoiceBridgeApi {
 }
 
 interface AndroidShareBridgeApi {
+  saveToDownloads?(content: string, fileName: string, mimeType: string): boolean;
   shareBackup(jsonContent: string, fileName: string, messageText: string, targetPkg: string): void;
   copyText(text: string): void;
 }
 
 interface AndroidCameraBridgeApi {
   ensureCameraPermission(): boolean;
+}
+
+interface AndroidImportBridgeApi {
+  consumePendingImportJson(): string;
+  pickBackupJsonFile?(): void;
 }
 
 declare global {
@@ -29,8 +35,10 @@ declare global {
     AndroidVoiceBridge?: AndroidVoiceBridgeApi;
     AndroidShareBridge?: AndroidShareBridgeApi;
     AndroidCameraBridge?: AndroidCameraBridgeApi;
+    AndroidImportBridge?: AndroidImportBridgeApi;
     __onAndroidVoiceResult?: (transcript: string) => void;
     __onAndroidCameraPermission?: (granted: boolean) => void;
+    __onAndroidExternalJson?: () => void;
     handleAndroidBack?: () => boolean;
   }
 }
@@ -85,6 +93,38 @@ export function requestCameraPermission(): Promise<boolean> {
     window.__onAndroidCameraPermission = (granted: boolean) => resolve(granted);
     setTimeout(() => resolve(true), 12000);
   });
+}
+
+export function consumeExternalImportJson(): string {
+  if (!window.AndroidImportBridge?.consumePendingImportJson) return '';
+  try {
+    return window.AndroidImportBridge.consumePendingImportJson() || '';
+  } catch {
+    return '';
+  }
+}
+
+export function pickNativeBackupJson(): boolean {
+  if (!window.AndroidImportBridge?.pickBackupJsonFile) return false;
+  try {
+    window.AndroidImportBridge.pickBackupJsonFile();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function saveBackupToDownloads(
+  content: string,
+  fileName: string,
+  mimeType = 'application/json'
+): boolean {
+  if (!window.AndroidShareBridge?.saveToDownloads) return false;
+  try {
+    return Boolean(window.AndroidShareBridge.saveToDownloads(content, fileName, mimeType));
+  } catch {
+    return false;
+  }
 }
 
 export function directPrintA4(printableHtml: string, jobTitle: string): void {

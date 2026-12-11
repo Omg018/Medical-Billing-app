@@ -5,15 +5,19 @@ import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.content.ClipData;
 import android.content.ClipboardManager;
+import android.content.ContentResolver;
+import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Environment;
 import android.print.PrintAttributes;
 import android.print.PrintDocumentAdapter;
 import android.print.PrintManager;
+import android.provider.MediaStore;
 import android.provider.Settings;
 import android.speech.RecognizerIntent;
 import android.webkit.JavascriptInterface;
@@ -31,8 +35,11 @@ import com.getcapacitor.BridgeActivity;
 
 import org.json.JSONObject;
 
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.ArrayList;
@@ -42,7 +49,9 @@ public class MainActivity extends BridgeActivity {
 
     private static final int VOICE_REQUEST_CODE = 4201;
     private static final int CAMERA_PERMISSION_CODE = 4202;
+    private static final int IMPORT_FILE_REQUEST_CODE = 4203;
     private String pendingVoiceCallback = "__onAndroidVoiceResult";
+    private String pendingImportedJson = "";
     private WebView offscreenPrintWebView;
 
     @Override
@@ -56,6 +65,9 @@ public class MainActivity extends BridgeActivity {
         wv.addJavascriptInterface(new AndroidVoiceBridge(), "AndroidVoiceBridge");
         wv.addJavascriptInterface(new AndroidShareBridge(), "AndroidShareBridge");
         wv.addJavascriptInterface(new AndroidCameraBridge(), "AndroidCameraBridge");
+        wv.addJavascriptInterface(new AndroidImportBridge(), "AndroidImportBridge");
+
+        handleIncomingJsonIntent(getIntent(), false);
 
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
@@ -75,6 +87,80 @@ public class MainActivity extends BridgeActivity {
     }
 
     @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleIncomingJsonIntent(intent, true);
+    }
+
+    private void handleIncomingJsonIntent(Intent intent, boolean notifyWeb) {
+        if (intent == null) return;
+        String action = intent.getAction();
+        Uri uri = null;
+        if (Intent.ACTION_VIEW.equals(action)) {
+            uri = intent.getData();
+        } else if (Intent.ACTION_SEND.equals(action)) {
+            uri = intent.getParcelableExtra(Intent.EXTRA_STREAM);
+        }
+        if (uri == null) return;
+        readUriToPendingJson(uri, notifyWeb);
+    }
+
+    private boolean readUriToPendingJson(Uri uri, boolean notifyWeb) {
+        if (uri == null) return false;
+        try (InputStream is = getContentResolver().openInputStream(uri);
+             ByteArrayOutputStream bos = new ByteArrayOutputStream()) {
+            if (is == null) return false;
+            byte[] buf = new byte[8192];
+            int n;
+            int total = 0;
+            while ((n = is.read(buf)) > 0) {
+                total += n;
+                if (total > 12 * 1024 * 1024) return false; // 12MB safety cap
+                bos.write(buf, 0, n);
+            }
+            String content = bos.toString(StandardCharsets.UTF_8.name());
+            if (!content.trim().isEmpty()) {
+                synchronized (this) {
+                    pendingImportedJson = content;
+                }
+                if (notifyWeb) {
+                    WebView wv = getBridge().getWebView();
+                    if (wv != null) {
+                        wv.post(() -> wv.evaluateJavascript("window.__onAndroidExternalJson && window.__onAndroidExternalJson();", null));
+                    }
+                }
+                return true;
+            }
+        } catch (Exception ignored) {}
+        return false;
+    }
+
+    public class AndroidImportBridge {
+        @JavascriptInterface
+        public synchronized String consumePendingImportJson() {
+            String out = pendingImportedJson;
+            pendingImportedJson = "";
+            return out != null ? out : "";
+        }
+
+        @JavascriptInterface
+        public void pickBackupJsonFile() {
+            runOnUiThread(() -> {
+                try {
+                    Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                    intent.addCategory(Intent.CATEGORY_OPENABLE);
+                    intent.setType("*/*");
+                    intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    startActivityForResult(intent, IMPORT_FILE_REQUEST_CODE);
+                } catch (Exception e) {
+                    Toast.makeText(MainActivity.this, "Cannot open file picker: " + e.getMessage(), Toast.LENGTH_SHORT).show();
+                }
+            });
+        }
+    }
+
+    @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
         if (requestCode == VOICE_REQUEST_CODE && resultCode == Activity.RESULT_OK && data != null) {
@@ -86,6 +172,14 @@ public class MainActivity extends BridgeActivity {
                 WebView webView = getBridge().getWebView();
                 if (webView != null) {
                     webView.post(() -> webView.evaluateJavascript("window[" + JSONObject.quote(cb) + "] && window[" + JSONObject.quote(cb) + "](" + quoted + ");", null));
+                }
+            }
+        } else if (requestCode == IMPORT_FILE_REQUEST_CODE && resultCode == Activity.RESULT_OK && data != null) {
+            Uri uri = data.getData();
+            if (uri != null) {
+                boolean ok = readUriToPendingJson(uri, true);
+                if (!ok) {
+                    Toast.makeText(MainActivity.this, "Selected file is empty or unreadable", Toast.LENGTH_SHORT).show();
                 }
             }
         }
@@ -186,6 +280,37 @@ public class MainActivity extends BridgeActivity {
     }
 
     public class AndroidShareBridge {
+        @JavascriptInterface
+        public boolean saveToDownloads(String content, String fileName, String mimeType) {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+                return false;
+            }
+            try {
+                String safeName = (fileName != null && !fileName.isEmpty()) ? fileName : "medcare-backup.json";
+                String safeMime = (mimeType != null && !mimeType.isEmpty()) ? mimeType : "application/json";
+                ContentResolver resolver = getContentResolver();
+                ContentValues values = new ContentValues();
+                values.put(MediaStore.MediaColumns.DISPLAY_NAME, safeName);
+                values.put(MediaStore.MediaColumns.MIME_TYPE, safeMime);
+                values.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/MedCare");
+                values.put(MediaStore.MediaColumns.IS_PENDING, 1);
+
+                Uri uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+                if (uri == null) return false;
+                try (OutputStream os = resolver.openOutputStream(uri)) {
+                    if (os == null) return false;
+                    os.write(content.getBytes(StandardCharsets.UTF_8));
+                    os.flush();
+                }
+                ContentValues doneValues = new ContentValues();
+                doneValues.put(MediaStore.MediaColumns.IS_PENDING, 0);
+                resolver.update(uri, doneValues, null, null);
+                return true;
+            } catch (Exception e) {
+                return false;
+            }
+        }
+
         @JavascriptInterface
         public void shareBackup(String jsonContent, String fileName, String messageText, String targetPkg) {
             runOnUiThread(() -> {
