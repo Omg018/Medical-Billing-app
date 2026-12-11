@@ -1,0 +1,31 @@
+{
+  "name": "medcare-billing-app",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "typecheck": "tsc --noEmit",
+    "test": "tsx --test tests/*.test.ts",
+    "build": "vite build",
+    "build:demo": "vite build --mode demo",
+    "cap:sync": "cap sync android"
+  },
+  "dependencies": {
+    "@capacitor-community/safe-area": "^7.0.0",
+    "@capacitor/android": "^7.6.0",
+    "@capacitor/core": "^7.6.0",
+    "@zxing/browser": "^0.2.1",
+    "@zxing/library": "^0.23.0",
+    "qrcode": "^1.5.4",
+    "tweetnacl": "^1.0.3"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^7.6.0",
+    "@types/node": "^22.10.0",
+    "@types/qrcode": "^1.5.5",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2",
+    "vite": "^6.0.0"
+  }
+}

@@ -1,0 +1,14 @@
+node_modules/
+dist/
+private-keys/
+android/.gradle/
+android/build/
+android/app/build/
+android/app/src/main/assets/public/
+*.keystore
+*.jks
+android/keystore.properties
+.DS_Store
+Thumbs.db
+
+ 

@@ -1,0 +1,7 @@
+[build]
+  command = "npm run build:demo"
+  publish = "dist"
+
+[build.environment]
+  VITE_DEMO_MODE = "true"
+

@@ -1,0 +1,1560 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>MedCare — Fit-Page Mobile UI Prototype</title>
+  <style>
+    :root {
+      --bg: #f1f5f9;
+      --surface: #ffffff;
+      --surface-soft: #f8fafc;
+      --border: #e2e8f0;
+      --text: #0f172a;
+      --muted: #64748b;
+      --primary: #0f766e;
+      --accent: #059669;
+      --danger: #dc2626;
+      --danger-soft: #fee2e2;
+      --warn: #d97706;
+      --warn-soft: #fef3c7;
+      --rx: #be123c;
+      --rx-soft: #ffe4e6;
+      --radius: 12px;
+      --input-bg: #ffffff;
+      --input-border: #cbd5e1;
+    }
+
+    html.dark {
+      --bg: #020617;
+      --surface: #0f172a;
+      --surface-soft: #1e293b;
+      --border: #334155;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --input-bg: #1e293b;
+      --input-border: #475569;
+      --danger-soft: rgba(220, 38, 38, 0.2);
+      --warn-soft: rgba(217, 119, 6, 0.2);
+      --rx-soft: rgba(190, 18, 60, 0.22);
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html,
+    body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      overflow: hidden;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, Arial, sans-serif;
+      background: #cbd5e1;
+      color: var(--text);
+    }
+
+    html.dark body {
+      background: #000000;
+    }
+
+    /* Fixed 100dvh Fit-Page Mobile Shell */
+    .app-shell {
+      max-width: 430px;
+      height: 100dvh;
+      max-height: 100dvh;
+      margin: 0 auto;
+      background: var(--bg);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      position: relative;
+      box-shadow: 0 0 36px rgba(15, 23, 42, 0.22);
+    }
+
+    /* Login Overlay (Fit Page) */
+    .login-overlay {
+      position: absolute;
+      inset: 0;
+      z-index: 45;
+      background: var(--bg);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+
+    .login-card {
+      width: 100%;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 20px 18px;
+      box-shadow: 0 12px 30px rgba(15, 23, 42, 0.12);
+    }
+
+    /* Compact Header */
+    .topbar {
+      flex-shrink: 0;
+      background: linear-gradient(135deg, #0f172a 0%, #134e4a 100%);
+      color: #ffffff;
+      padding: 8px 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+
+    .brand-logo {
+      width: 34px;
+      height: 34px;
+      border-radius: 9px;
+      background: #ffffff;
+      object-fit: contain;
+      padding: 2px;
+      flex-shrink: 0;
+    }
+
+    .brand-title {
+      font-size: 14px;
+      font-weight: 800;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .brand-sub {
+      font-size: 10px;
+      color: #99f6e4;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .icon-btn {
+      width: 34px;
+      height: 34px;
+      border-radius: 9px;
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      background: rgba(255, 255, 255, 0.1);
+      color: #ffffff;
+      display: grid;
+      place-items: center;
+      font-size: 15px;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+
+    /* Main Content Fit Container */
+    .content {
+      flex: 1;
+      min-height: 0;
+      overflow: hidden;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .screen {
+      display: none;
+      flex: 1;
+      min-height: 0;
+      flex-direction: column;
+      gap: 8px;
+      overflow: hidden;
+    }
+
+    .screen.active {
+      display: flex;
+    }
+
+    .scroll-zone {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding-right: 1px;
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 10px;
+      flex-shrink: 0;
+    }
+
+    .card-fill {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 10px;
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    .muted {
+      color: var(--muted);
+      font-size: 11px;
+    }
+
+    /* Compact KPI & Grid */
+    .kpi-grid-4 {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 6px;
+      flex-shrink: 0;
+    }
+
+    .kpi-grid-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+
+    .kpi-box {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 8px 6px;
+      text-align: center;
+    }
+
+    .kpi-label {
+      font-size: 9px;
+      font-weight: 700;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+
+    .kpi-val {
+      font-size: 14px;
+      font-weight: 800;
+      margin-top: 2px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .action-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 7px;
+      flex-shrink: 0;
+    }
+
+    .tile {
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      border-radius: 12px;
+      padding: 10px;
+      text-align: left;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .tile.hero {
+      grid-column: span 2;
+      background: linear-gradient(135deg, #0f766e, #059669);
+      color: #ffffff;
+      border-color: transparent;
+      justify-content: space-between;
+      padding: 12px 14px;
+    }
+
+    .tile .ico {
+      font-size: 18px;
+      line-height: 1;
+      flex-shrink: 0;
+    }
+
+    .tile .t {
+      font-size: 12px;
+      font-weight: 700;
+    }
+
+    .tile .d {
+      font-size: 10px;
+      opacity: 0.78;
+    }
+
+    /* Inputs & Buttons */
+    .form-group {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      margin-bottom: 8px;
+    }
+
+    .form-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+
+    label {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--muted);
+    }
+
+    input[type="text"],
+    input[type="number"],
+    input[type="tel"],
+    input[type="password"],
+    input[type="month"],
+    select {
+      width: 100%;
+      height: 36px;
+      padding: 6px 10px;
+      border: 1px solid var(--input-border);
+      border-radius: 9px;
+      font-size: 13px;
+      font-family: inherit;
+      background: var(--input-bg);
+      color: var(--text);
+      outline: none;
+    }
+
+    .btn {
+      border: none;
+      border-radius: 9px;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      height: 36px;
+      padding: 0 12px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    .btn-full { width: 100%; height: 40px; font-size: 13px; }
+    .btn-primary { background: var(--primary); color: #ffffff; }
+    .btn-success { background: var(--accent); color: #ffffff; }
+    .btn-blue { background: #2563eb; color: #ffffff; }
+    .btn-outline { background: var(--surface); color: var(--text); border: 1px solid var(--input-border); }
+    .btn-danger { background: var(--danger-soft); color: var(--danger); }
+
+    /* Pills */
+    .pill-row {
+      display: flex;
+      gap: 5px;
+      overflow-x: auto;
+      flex-shrink: 0;
+      padding-bottom: 1px;
+    }
+
+    .pill {
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--muted);
+      border-radius: 999px;
+      padding: 5px 11px;
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    .pill.active {
+      background: var(--primary);
+      color: #ffffff;
+      border-color: var(--primary);
+    }
+
+    /* Compact List Item Card */
+    .row-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 9px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+
+    .row-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 8px;
+    }
+
+    .badge {
+      display: inline-block;
+      font-size: 9px;
+      font-weight: 700;
+      padding: 1px 6px;
+      border-radius: 5px;
+      background: var(--surface-soft);
+      border: 1px solid var(--border);
+      color: var(--muted);
+    }
+
+    .badge.rx { background: var(--rx-soft); color: var(--rx); border-color: transparent; }
+    .badge.warn { background: var(--warn-soft); color: var(--warn); border-color: transparent; }
+    .badge.bad { background: var(--danger-soft); color: var(--danger); border-color: transparent; }
+
+    .stepper {
+      display: inline-flex;
+      align-items: center;
+      border: 1px solid var(--input-border);
+      border-radius: 8px;
+      overflow: hidden;
+    }
+
+    .stepper button {
+      width: 28px;
+      height: 26px;
+      border: none;
+      background: var(--surface-soft);
+      color: var(--text);
+      font-weight: 800;
+      cursor: pointer;
+    }
+
+    .stepper span {
+      min-width: 24px;
+      text-align: center;
+      font-size: 12px;
+      font-weight: 700;
+    }
+
+    .empty-box {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 16px;
+      border: 1.5px dashed var(--border);
+      border-radius: 12px;
+      background: var(--surface);
+    }
+
+    /* Sticky Bottom Navigation (in flex column so zero overlap) */
+    .bottom-nav {
+      flex-shrink: 0;
+      background: var(--surface);
+      border-top: 1px solid var(--border);
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      padding: 4px 2px calc(4px + env(safe-area-inset-bottom));
+    }
+
+    .nav-btn {
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 1px;
+      padding: 5px 2px;
+      border-radius: 8px;
+      font-size: 10px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .nav-btn .ico { font-size: 16px; line-height: 1.1; }
+    .nav-btn.active { color: var(--primary); background: rgba(15, 118, 110, 0.1); }
+
+    /* Bottom Sheet Modals */
+    .sheet-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.6);
+      z-index: 60;
+      display: none;
+      align-items: flex-end;
+      justify-content: center;
+    }
+
+    .sheet-backdrop.open { display: flex; }
+
+    .sheet {
+      width: 100%;
+      max-width: 430px;
+      max-height: 90dvh;
+      background: var(--surface);
+      color: var(--text);
+      border-radius: 18px 18px 0 0;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    .sheet-head {
+      padding: 12px 14px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      background: var(--surface-soft);
+    }
+
+    .sheet-head h3 { margin: 0; font-size: 14px; }
+
+    .close-btn {
+      width: 30px;
+      height: 30px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      font-size: 16px;
+      cursor: pointer;
+    }
+
+    .sheet-body { padding: 12px 14px; overflow-y: auto; }
+
+    /* A4 Direct Print Sheet */
+    .a4-paper {
+      background: #ffffff;
+      color: #0f172a;
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+      padding: 12px;
+      font-size: 11px;
+    }
+
+    .a4-table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 8px 0;
+      font-size: 10px;
+    }
+
+    .a4-table th,
+    .a4-table td {
+      border: 1px solid #cbd5e1;
+      padding: 4px;
+    }
+
+    .a4-table th { background: #f1f5f9; text-align: left; }
+
+    @media print {
+      body * { visibility: hidden !important; }
+      #a4PrintRoot, #a4PrintRoot * { visibility: visible !important; }
+      #a4PrintRoot {
+        position: fixed;
+        inset: 0;
+        padding: 8mm !important;
+        border: none !important;
+        background: #ffffff !important;
+        color: #0f172a !important;
+      }
+    }
+
+    .toast {
+      position: fixed;
+      top: 52px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 80;
+      background: #0f172a;
+      color: #ffffff;
+      padding: 7px 14px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+      display: none;
+    }
+
+    .toast.show { display: block; }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <div id="toast" class="toast"></div>
+
+    <!-- LOGIN OVERLAY (Fit-Page) -->
+    <div id="loginOverlay" class="login-overlay">
+      <div class="login-card">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+          <span class="muted">Fit-Page Prototype</span>
+          <button type="button" class="btn btn-outline" style="height:28px; font-size:11px;" onclick="toggleTheme()" id="loginThemeBtn">🌙 Dark</button>
+        </div>
+        <div style="text-align:center; margin-bottom:14px;">
+          <img src="./app-logo.png" alt="Logo" style="width:64px; height:64px; border-radius:14px; border:1px solid var(--border); padding:4px; background:#fff; object-fit:contain;" />
+          <div style="font-size:16px; font-weight:800; margin-top:6px;" id="loginShopTitle">Medical &amp; Cosmetics Store</div>
+          <div class="muted">Sign in to open billing</div>
+        </div>
+        <form onsubmit="handleLogin(event)">
+          <div class="form-group">
+            <label for="loginUser">Username</label>
+            <input id="loginUser" type="text" required value="admin" />
+          </div>
+          <div class="form-group">
+            <label for="loginPass">Password</label>
+            <input id="loginPass" type="password" required placeholder="Default: 1234" />
+          </div>
+          <button type="submit" class="btn btn-primary btn-full" style="margin-top:6px;">Login to App</button>
+        </form>
+        <div class="muted" style="text-align:center; margin-top:10px;">
+          Demo Login: <strong>admin</strong> / <strong>1234</strong> (Change in Settings)
+        </div>
+      </div>
+    </div>
+
+    <!-- TOP BAR (Fixed Compact — Zero Shop Setup button) -->
+    <header class="topbar">
+      <div class="brand">
+        <img src="./app-logo.png" id="headerLogoImg" class="brand-logo" alt="Logo" />
+        <div style="min-width:0;">
+          <div class="brand-title" id="headerShopName">Medical &amp; Cosmetics Store</div>
+          <div class="brand-sub" id="headerShopSub">Fit-Page Offline Billing</div>
+        </div>
+      </div>
+      <button type="button" class="icon-btn" onclick="toggleTheme()" title="Light / Dark Theme" id="headerThemeBtn">🌙</button>
+    </header>
+
+    <!-- MAIN FIT-PAGE VIEWPORT -->
+    <main class="content">
+      <!-- 1. HOME TAB (Fits in 1 Screen) -->
+      <section id="screen-home" class="screen active">
+        <div class="kpi-grid-4">
+          <div class="kpi-box"><div class="kpi-label">Sales</div><div class="kpi-val" id="kpiSales">₹0</div></div>
+          <div class="kpi-box"><div class="kpi-label">Bills</div><div class="kpi-val" id="kpiBills">0</div></div>
+          <div class="kpi-box"><div class="kpi-label">Items</div><div class="kpi-val" id="kpiItems">0</div></div>
+          <div class="kpi-box"><div class="kpi-label">Khata</div><div class="kpi-val" id="kpiKhata" style="color:var(--warn)">₹0</div></div>
+        </div>
+
+        <div class="action-grid">
+          <button type="button" class="tile hero" onclick="switchTab('bill')">
+            <div>
+              <div class="t" style="font-size:14px;">+ New Bill (Direct A4 Print)</div>
+              <div class="d">Medicines, cosmetics, patient, GST &amp; direct A4</div>
+            </div>
+            <span class="ico">🧾</span>
+          </button>
+
+          <button type="button" class="tile" onclick="openProductModal()">
+            <span class="ico">💊</span>
+            <div><div class="t">+ Add Item</div><div class="d">Stock</div></div>
+          </button>
+
+          <button type="button" class="tile" onclick="openPurchaseModal()">
+            <span class="ico">📦</span>
+            <div><div class="t">+ Purchase</div><div class="d">Stock-In Bill</div></div>
+          </button>
+
+          <button type="button" class="tile" onclick="switchTab('stock', 'expiring')">
+            <span class="ico">⏰</span>
+            <div><div class="t">Expiry Check</div><div class="d">Near-expiry</div></div>
+          </button>
+
+          <button type="button" class="tile" onclick="openCustomerModal()">
+            <span class="ico">📒</span>
+            <div><div class="t">+ Add Khata</div><div class="d">Patient / Dr</div></div>
+          </button>
+        </div>
+
+        <div class="card-fill">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px; flex-shrink:0;">
+            <strong style="font-size:12px;">Recent Bills</strong>
+            <button type="button" class="btn btn-outline" style="height:26px; font-size:10px; padding:0 8px;" onclick="switchTab('more', 'bills')">View All</button>
+          </div>
+          <div class="scroll-zone" id="homeRecentBills"></div>
+        </div>
+      </section>
+
+      <!-- 2. BILL TAB (Fits in 1 Screen — Checkout Pinned at Bottom) -->
+      <section id="screen-bill" class="screen">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-shrink:0;">
+          <div class="pill-row">
+            <button type="button" class="pill active" data-doctype="TAX_INVOICE" onclick="setDocType(this)">Invoice</button>
+            <button type="button" class="pill" data-doctype="ESTIMATE" onclick="setDocType(this)">Estimate</button>
+            <button type="button" class="pill" data-doctype="CREDIT_NOTE" onclick="setDocType(this)">Return</button>
+          </div>
+          <button type="button" class="btn btn-outline" style="height:28px; font-size:10px;" onclick="toggleDocExtra()" id="docExtraBtn">+ Dr / Khata</button>
+        </div>
+
+        <div class="card" style="padding:8px;">
+          <div class="form-row">
+            <input id="billCust" type="text" placeholder="Customer / Patient Name" />
+            <input id="billPhone" type="tel" placeholder="Mobile (Optional)" />
+          </div>
+          <div id="billExtraRow" class="form-row" style="display:none; margin-top:6px;">
+            <input id="billDoctor" type="text" placeholder="Doctor Name (Rx By)" />
+            <select id="billKhataSelect" onchange="pickBillCustomer(this.value)">
+              <option value="">-- Walk-in --</option>
+            </select>
+          </div>
+          <div style="display:flex; gap:6px; margin-top:6px;">
+            <select id="billStockPick" onchange="quickPickToCart(this.value); this.value='';" style="flex:1;">
+              <option value="">Pick item from Stock (or Add Item)...</option>
+            </select>
+            <button type="button" class="btn btn-outline" style="width:36px; padding:0;" onclick="voiceInput('billItem')" title="Voice">🎙️</button>
+            <button type="button" class="btn btn-primary" onclick="openAddBillItemModal()">+ Item</button>
+          </div>
+        </div>
+
+        <div class="scroll-zone" id="cartListZone"></div>
+
+        <!-- Sticky Bottom Checkout Dock -->
+        <div class="card" style="padding:8px 10px; border-color:var(--primary);">
+          <div style="display:grid; grid-template-columns:1fr 78px 1fr; gap:6px; align-items:center; margin-bottom:6px;">
+            <select id="billPayMode" onchange="updateBillTotal()">
+              <option value="CASH">Cash</option>
+              <option value="UPI">UPI</option>
+              <option value="CARD">Card</option>
+              <option value="CREDIT">Khata</option>
+            </select>
+            <input id="billDiscPct" type="number" min="0" max="100" value="0" placeholder="Disc%" oninput="updateBillTotal()" />
+            <div style="text-align:right;">
+              <div class="muted" style="font-size:9px;" id="billGstText">GST ₹0</div>
+              <div style="font-size:16px; font-weight:800; color:var(--primary);" id="billGrandTotal">₹0.00</div>
+            </div>
+          </div>
+          <button type="button" class="btn btn-success btn-full" onclick="saveAndDirectPrintA4()">Save &amp; Direct A4 Print</button>
+        </div>
+      </section>
+
+      <!-- 3. STOCK TAB (Fit Page) -->
+      <section id="screen-stock" class="screen">
+        <div class="card" style="padding:8px;">
+          <div style="display:flex; gap:6px; margin-bottom:6px;">
+            <input id="stockSearch" type="text" placeholder="Search medicine, salt, batch, rack..." oninput="renderStock()" style="flex:1;" />
+            <button type="button" class="btn btn-outline" style="width:36px; padding:0;" onclick="voiceInput('stock')">🎙️</button>
+            <button type="button" class="btn btn-primary" onclick="openProductModal()">+ Add</button>
+          </div>
+          <div class="pill-row">
+            <button type="button" class="pill active" data-sfilter="all" onclick="setStockFilter('all', this)">All</button>
+            <button type="button" class="pill" data-sfilter="medicine" onclick="setStockFilter('medicine', this)">Medicines</button>
+            <button type="button" class="pill" data-sfilter="cosmetic" onclick="setStockFilter('cosmetic', this)">Cosmetics</button>
+            <button type="button" class="pill" data-sfilter="expiring" onclick="setStockFilter('expiring', this)">Near Expiry</button>
+            <button type="button" class="pill" data-sfilter="low" onclick="setStockFilter('low', this)">Low</button>
+          </div>
+        </div>
+        <div class="scroll-zone" id="stockListZone"></div>
+      </section>
+
+      <!-- 4. KHATA TAB (Fit Page — Zero Overflow) -->
+      <section id="screen-khata" class="screen">
+        <div class="kpi-grid-2">
+          <div class="kpi-box"><div class="kpi-label">Udhaar Due</div><div class="kpi-val" id="khataTotalDue" style="color:var(--warn)">₹0</div></div>
+          <div class="kpi-box"><div class="kpi-label">Parties</div><div class="kpi-val" id="khataCountVal">0</div></div>
+        </div>
+
+        <div class="card" style="padding:8px;">
+          <div class="pill-row" style="margin-bottom:6px;">
+            <button type="button" class="pill active" data-kfilter="all" onclick="setKhataFilter('all', this)">All Parties</button>
+            <button type="button" class="pill" data-kfilter="due" onclick="setKhataFilter('due', this)">Pending Udhaar</button>
+            <button type="button" class="pill" data-kfilter="doctor" onclick="setKhataFilter('doctor', this)">Doctors / Clinics</button>
+          </div>
+          <div style="display:flex; gap:6px; align-items:center;">
+            <input id="khataSearch" type="text" placeholder="Search party or phone..." oninput="renderKhata()" style="flex:1; min-width:0;" />
+            <button type="button" class="btn btn-primary" onclick="openCustomerModal()">+ Add Party</button>
+          </div>
+        </div>
+
+        <div class="scroll-zone" id="khataListZone"></div>
+      </section>
+
+      <!-- 5. MORE TAB: BILLS / PURCHASES / GST / SETTINGS & BACKUP (Fit Page) -->
+      <section id="screen-more" class="screen">
+        <div class="pill-row">
+          <button type="button" class="pill active" data-msec="bills" onclick="setMoreSection('bills', this)">Bills (<span id="moreBillsCount">0</span>)</button>
+          <button type="button" class="pill" data-msec="purchases" onclick="setMoreSection('purchases', this)">Purchases (<span id="morePurCount">0</span>)</button>
+          <button type="button" class="pill" data-msec="gst" onclick="setMoreSection('gst', this)">GST Summary</button>
+          <button type="button" class="pill" data-msec="settings" onclick="setMoreSection('settings', this)">Settings &amp; Backup</button>
+        </div>
+        <div class="scroll-zone" id="moreContentZone"></div>
+      </section>
+    </main>
+
+    <!-- PINNED BOTTOM NAVIGATION -->
+    <nav class="bottom-nav">
+      <button type="button" class="nav-btn active" data-tab="home" onclick="switchTab('home')"><span class="ico">🏠</span><span>Home</span></button>
+      <button type="button" class="nav-btn" data-tab="bill" onclick="switchTab('bill')"><span class="ico">🧾</span><span>Bill</span></button>
+      <button type="button" class="nav-btn" data-tab="stock" onclick="switchTab('stock')"><span class="ico">💊</span><span>Stock</span></button>
+      <button type="button" class="nav-btn" data-tab="khata" onclick="switchTab('khata')"><span class="ico">📒</span><span>Khata</span></button>
+      <button type="button" class="nav-btn" data-tab="more" onclick="switchTab('more')"><span class="ico">☰</span><span>More</span></button>
+    </nav>
+  </div>
+
+  <!-- MODAL: FIRST-RUN SHOP SETUP (No header button after closing) -->
+  <div id="sheetSetup" class="sheet-backdrop">
+    <div class="sheet">
+      <div class="sheet-head"><h3>Shop Setup (One-Time Startup)</h3><button type="button" class="close-btn" onclick="skipSetup()">&times;</button></div>
+      <form class="sheet-body" onsubmit="saveSetup(event)">
+        <div class="form-group"><label>Store Name *</label><input id="setShopName" type="text" required placeholder="e.g., Sai Medical & Cosmetics" /></div>
+        <div class="form-row">
+          <div class="form-group"><label>Phone</label><input id="setPhone" type="tel" placeholder="98XXXXXXXX" /></div>
+          <div class="form-group"><label>GSTIN</label><input id="setGstin" type="text" maxlength="15" placeholder="Optional" /></div>
+        </div>
+        <div class="form-row">
+          <div class="form-group"><label>Drug License No.</label><input id="setDl" type="text" placeholder="20B / 21B" /></div>
+          <div class="form-group"><label>UPI ID</label><input id="setUpi" type="text" placeholder="shop@upi" /></div>
+        </div>
+        <div class="form-group"><label>Address</label><input id="setAddr" type="text" placeholder="Market Road, City" /></div>
+        <div class="form-row" style="margin-bottom:10px;">
+          <div class="form-group"><label>Shop Logo</label><input type="file" accept="image/*" style="padding:5px;font-size:11px;" onchange="uploadShopImg('logo', this)" /></div>
+          <div class="form-group"><label>Stamp / Sign</label><input type="file" accept="image/*" style="padding:5px;font-size:11px;" onchange="uploadShopImg('stamp', this)" /></div>
+        </div>
+        <div style="display:grid; grid-template-columns:1fr 2fr; gap:8px;">
+          <button type="button" class="btn btn-outline" onclick="skipSetup()">Skip</button>
+          <button type="submit" class="btn btn-primary">Save &amp; Start</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: ADD ITEM TO STOCK -->
+  <div id="sheetProduct" class="sheet-backdrop">
+    <div class="sheet">
+      <div class="sheet-head"><h3 id="prodModalTitle">Add Medicine / Cosmetic</h3><button type="button" class="close-btn" onclick="closeSheet('sheetProduct')">&times;</button></div>
+      <form class="sheet-body" onsubmit="saveProduct(event)">
+        <input type="hidden" id="prodEditId" />
+        <div class="form-group"><label>Item Name *</label><input id="pName" type="text" required placeholder="Dolo 650 / Cetaphil" /></div>
+        <div class="form-row">
+          <div class="form-group">
+            <label>Category</label>
+            <select id="pCat">
+              <option value="Tablets & Capsules">Tablets &amp; Capsules</option>
+              <option value="Syrups & Drops">Syrups &amp; Drops</option>
+              <option value="Cosmetics & Skincare">Cosmetics &amp; Skincare</option>
+              <option value="Hair Care">Hair Care</option>
+              <option value="Surgicals & Devices">Surgicals &amp; Devices</option>
+            </select>
+          </div>
+          <div class="form-group"><label>Brand / Salt</label><input id="pBrand" type="text" placeholder="Cipla / Paracetamol" /></div>
+        </div>
+        <div class="form-row">
+          <div class="form-group"><label>Batch No.</label><input id="pBatch" type="text" placeholder="B26-01" /></div>
+          <div class="form-group"><label>Expiry Month</label><input id="pExp" type="month" /></div>
+        </div>
+        <div class="form-row">
+          <div class="form-group"><label>Sale Unit</label><input id="pUnit" type="text" value="Strip" /></div>
+          <div class="form-group"><label>Rack</label><input id="pRack" type="text" placeholder="A-1" /></div>
+        </div>
+        <div class="form-row">
+          <div class="form-group"><label>Selling Rate (₹) *</label><input id="pRate" type="number" step="0.01" required placeholder="0" /></div>
+          <div class="form-group"><label>GST %</label><select id="pGst"><option value="0">0%</option><option value="5">5%</option><option value="12" selected>12%</option><option value="18">18%</option></select></div>
+        </div>
+        <div class="form-row">
+          <div class="form-group"><label>Stock Qty</label><input id="pStock" type="number" value="0" min="0" /></div>
+          <div class="form-group" style="justify-content:flex-end; flex-direction:row; align-items:center; gap:6px; padding-top:16px;">
+            <input id="pRx" type="checkbox" style="width:18px;height:18px;" /><label for="pRx" style="margin:0;">Schedule H (Rx)</label>
+          </div>
+        </div>
+        <button type="submit" class="btn btn-primary btn-full">Save Item</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: ADD ITEM TO BILL -->
+  <div id="sheetBillItem" class="sheet-backdrop">
+    <div class="sheet">
+      <div class="sheet-head"><h3>Add Item to Bill</h3><button type="button" class="close-btn" onclick="closeSheet('sheetBillItem')">&times;</button></div>
+      <form class="sheet-body" onsubmit="saveBillItem(event)">
+        <div class="form-group"><label>Item Name *</label><input id="biName" type="text" required placeholder="Medicine or Cosmetic" /></div>
+        <div class="form-row">
+          <div class="form-group"><label>Qty *</label><input id="biQty" type="number" min="1" value="1" required /></div>
+          <div class="form-group"><label>Unit</label><input id="biUnit" type="text" value="Strip" /></div>
+        </div>
+        <div class="form-row">
+          <div class="form-group"><label>Rate (₹) *</label><input id="biRate" type="number" step="0.01" required placeholder="0" /></div>
+          <div class="form-group"><label>GST %</label><select id="biGst"><option value="0">0%</option><option value="5">5%</option><option value="12" selected>12%</option><option value="18">18%</option></select></div>
+        </div>
+        <div class="form-row">
+          <div class="form-group"><label>Batch</label><input id="biBatch" type="text" placeholder="Optional" /></div>
+          <div class="form-group"><label>Expiry</label><input id="biExp" type="month" /></div>
+        </div>
+        <button type="submit" class="btn btn-primary btn-full">Add to Current Bill</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: ADD PURCHASE TRANSACTION (STOCK-IN) -->
+  <div id="sheetPurchase" class="sheet-backdrop">
+    <div class="sheet">
+      <div class="sheet-head"><h3>Add Purchase Bill (Stock-In)</h3><button type="button" class="close-btn" onclick="closeSheet('sheetPurchase')">&times;</button></div>
+      <form class="sheet-body" onsubmit="savePurchase(event)">
+        <div class="form-group"><label>Supplier / Distributor *</label><input id="purSup" type="text" required placeholder="e.g., Apollo Distributors" /></div>
+        <div class="form-row">
+          <div class="form-group"><label>Item Name *</label><input id="purItem" type="text" required placeholder="Medicine / Cosmetic" /></div>
+          <div class="form-group"><label>Link Stock Item</label><select id="purProdId" onchange="prefillPurProd(this.value)"><option value="">-- New / Unlinked --</option></select></div>
+        </div>
+        <div class="form-row">
+          <div class="form-group"><label>Qty Added *</label><input id="purQty" type="number" min="1" value="1" required /></div>
+          <div class="form-group"><label>Purchase Rate (₹) *</label><input id="purRate" type="number" step="0.01" required placeholder="0" /></div>
+        </div>
+        <div class="form-row">
+          <div class="form-group"><label>Batch</label><input id="purBatch" type="text" placeholder="Optional" /></div>
+          <div class="form-group"><label>Expiry Month</label><input id="purExp" type="month" /></div>
+        </div>
+        <button type="submit" class="btn btn-primary btn-full">Save Purchase &amp; Add Stock</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: ADD KHATA PARTY -->
+  <div id="sheetCustomer" class="sheet-backdrop">
+    <div class="sheet">
+      <div class="sheet-head"><h3>Add Khata Party</h3><button type="button" class="close-btn" onclick="closeSheet('sheetCustomer')">&times;</button></div>
+      <form class="sheet-body" onsubmit="saveCustomer(event)">
+        <div class="form-group"><label>Party / Doctor Name *</label><input id="cName" type="text" required placeholder="Name" /></div>
+        <div class="form-row">
+          <div class="form-group"><label>Mobile</label><input id="cPhone" type="tel" placeholder="98XXXXXXXX" /></div>
+          <div class="form-group">
+            <label>Type</label>
+            <select id="cType"><option value="Patient">Patient</option><option value="Doctor / Clinic">Doctor / Clinic</option><option value="Wholesale">Wholesale</option></select>
+          </div>
+        </div>
+        <div class="form-group"><label>Opening Balance (₹)</label><input id="cBal" type="number" step="0.01" value="0" min="0" /></div>
+        <button type="submit" class="btn btn-primary btn-full">Save Khata Party</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- HIDDEN / DIRECT A4 PRINT CONTAINER -->
+  <div id="sheetA4" class="sheet-backdrop">
+    <div class="sheet">
+      <div class="sheet-head"><h3>A4 Invoice Print</h3><button type="button" class="close-btn" onclick="closeSheet('sheetA4')">&times;</button></div>
+      <div class="sheet-body">
+        <div id="a4PrintRoot" class="a4-paper"></div>
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:10px;">
+          <button type="button" class="btn btn-primary" onclick="window.print()">Print A4 PDF</button>
+          <button type="button" class="btn btn-outline" onclick="closeSheet('sheetA4')">Close</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const state = {
+      loggedIn: false,
+      setupDone: false,
+      theme: 'light',
+      moreSection: 'bills',
+      stockFilter: 'all',
+      khataFilter: 'all',
+      docType: 'TAX_INVOICE',
+      auth: { user: 'admin', pass: '1234' },
+      drive: { daily: true, lastDate: '' },
+      settings: {
+        shopName: 'Medical & Cosmetics Store',
+        phone: '',
+        gstin: '',
+        dl: '',
+        upi: '',
+        addr: '',
+        logo: '',
+        stamp: '',
+      },
+      products: [],
+      customers: [],
+      purchases: [],
+      bills: [],
+      cart: [],
+      nextId: 1,
+    };
+
+    const fmt = (n) => '₹' + Number(n || 0).toFixed(2);
+    const toast = (m) => {
+      const t = document.getElementById('toast');
+      t.textContent = m;
+      t.classList.add('show');
+      clearTimeout(window._tt);
+      window._tt = setTimeout(() => t.classList.remove('show'), 2100);
+    };
+
+    function toggleTheme() {
+      state.theme = state.theme === 'dark' ? 'light' : 'dark';
+      document.documentElement.classList.toggle('dark', state.theme === 'dark');
+      const icon = state.theme === 'dark' ? '☀️' : '🌙';
+      document.getElementById('headerThemeBtn').textContent = icon;
+      document.getElementById('loginThemeBtn').textContent = state.theme === 'dark' ? '☀️ Light' : '🌙 Dark';
+    }
+
+    function handleLogin(e) {
+      e.preventDefault();
+      const u = document.getElementById('loginUser').value.trim();
+      const p = document.getElementById('loginPass').value;
+      if (u.toLowerCase() !== state.auth.user.toLowerCase() || p !== state.auth.pass) {
+        toast('Invalid username or password');
+        return;
+      }
+      state.loggedIn = true;
+      document.getElementById('loginOverlay').style.display = 'none';
+      if (!state.setupDone) openSheet('sheetSetup');
+    }
+
+    function logoutApp() {
+      state.loggedIn = false;
+      document.getElementById('loginPass').value = '';
+      document.getElementById('loginOverlay').style.display = 'flex';
+    }
+
+    function openSheet(id) { document.getElementById(id).classList.add('open'); }
+    function closeSheet(id) { document.getElementById(id).classList.remove('open'); }
+
+    function skipSetup() {
+      state.setupDone = true;
+      closeSheet('sheetSetup');
+    }
+
+    function uploadShopImg(field, input) {
+      const f = input.files && input.files[0];
+      if (!f) return;
+      const r = new FileReader();
+      r.onload = () => { state.settings[field] = String(r.result || ''); renderAll(); toast('Image loaded'); };
+      r.readAsDataURL(f);
+    }
+
+    function saveSetup(e) {
+      e.preventDefault();
+      state.setupDone = true;
+      state.settings.shopName = document.getElementById('setShopName').value.trim() || 'Medical & Cosmetics Store';
+      state.settings.phone = document.getElementById('setPhone').value.trim();
+      state.settings.gstin = document.getElementById('setGstin').value.trim().toUpperCase();
+      state.settings.dl = document.getElementById('setDl').value.trim();
+      state.settings.upi = document.getElementById('setUpi').value.trim();
+      state.settings.addr = document.getElementById('setAddr').value.trim();
+      closeSheet('sheetSetup');
+      renderAll();
+      toast('Shop setup saved');
+    }
+
+    function switchTab(tab, opt) {
+      document.querySelectorAll('.screen').forEach((s) => s.classList.remove('active'));
+      document.getElementById('screen-' + tab).classList.add('active');
+      document.querySelectorAll('.nav-btn').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
+      if (tab === 'stock' && opt) {
+        const p = document.querySelector(`[data-sfilter="${opt}"]`);
+        if (p) setStockFilter(opt, p);
+      }
+      if (tab === 'more' && opt) {
+        const m = document.querySelector(`[data-msec="${opt}"]`);
+        if (m) setMoreSection(opt, m);
+      }
+      renderAll();
+    }
+
+    function setDocType(btn) {
+      document.querySelectorAll('[data-doctype]').forEach((b) => b.classList.remove('active'));
+      btn.classList.add('active');
+      state.docType = btn.dataset.doctype;
+    }
+
+    function toggleDocExtra() {
+      const box = document.getElementById('billExtraRow');
+      const show = box.style.display === 'none';
+      box.style.display = show ? 'grid' : 'none';
+      document.getElementById('docExtraBtn').textContent = show ? 'Hide Dr' : '+ Dr / Khata';
+    }
+
+    function pickBillCustomer(idStr) {
+      const c = state.customers.find((x) => String(x.id) === String(idStr));
+      if (!c) return;
+      document.getElementById('billCust').value = c.name;
+      document.getElementById('billPhone').value = c.phone;
+    }
+
+    function voiceInput(target) {
+      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SR) { toast('Voice mic works on HTTPS / Android APK'); return; }
+      try {
+        const rec = new SR();
+        rec.lang = 'en-IN';
+        rec.onresult = (ev) => {
+          const text = ev.results[0][0].transcript;
+          if (target === 'stock') { document.getElementById('stockSearch').value = text; renderStock(); }
+          else { openAddBillItemModal(); document.getElementById('biName').value = text; }
+        };
+        rec.start();
+      } catch { toast('Voice unavailable here'); }
+    }
+
+    // Stock
+    function openProductModal(id) {
+      document.getElementById('prodEditId').value = id || '';
+      document.getElementById('prodModalTitle').textContent = id ? 'Edit Item' : 'Add Medicine / Cosmetic';
+      if (id) {
+        const p = state.products.find((x) => x.id === id);
+        if (p) {
+          document.getElementById('pName').value = p.name;
+          document.getElementById('pCat').value = p.cat;
+          document.getElementById('pBrand').value = p.brand;
+          document.getElementById('pBatch').value = p.batch;
+          document.getElementById('pExp').value = p.exp;
+          document.getElementById('pUnit').value = p.unit;
+          document.getElementById('pRack').value = p.rack;
+          document.getElementById('pRate').value = p.rate;
+          document.getElementById('pGst').value = String(p.gst);
+          document.getElementById('pStock').value = p.stock;
+          document.getElementById('pRx').checked = p.rx;
+        }
+      } else {
+        document.querySelector('#sheetProduct form').reset();
+        document.getElementById('pUnit').value = 'Strip';
+        document.getElementById('pGst').value = '12';
+        document.getElementById('pStock').value = '0';
+      }
+      openSheet('sheetProduct');
+    }
+
+    function saveProduct(e) {
+      e.preventDefault();
+      const id = document.getElementById('prodEditId').value;
+      const item = {
+        id: id ? Number(id) : state.nextId++,
+        name: document.getElementById('pName').value.trim(),
+        cat: document.getElementById('pCat').value,
+        brand: document.getElementById('pBrand').value.trim(),
+        batch: document.getElementById('pBatch').value.trim(),
+        exp: document.getElementById('pExp').value,
+        unit: document.getElementById('pUnit').value.trim() || 'Strip',
+        rack: document.getElementById('pRack').value.trim(),
+        rate: Number(document.getElementById('pRate').value || 0),
+        gst: Number(document.getElementById('pGst').value || 0),
+        stock: Number(document.getElementById('pStock').value || 0),
+        rx: document.getElementById('pRx').checked,
+      };
+      state.products = id ? state.products.map((x) => (x.id === item.id ? item : x)) : [item, ...state.products];
+      closeSheet('sheetProduct');
+      renderAll();
+      toast('Item saved');
+    }
+
+    function setStockFilter(f, btn) {
+      state.stockFilter = f;
+      document.querySelectorAll('[data-sfilter]').forEach((b) => b.classList.remove('active'));
+      if (btn) btn.classList.add('active');
+      renderStock();
+    }
+
+    // Bill
+    function openAddBillItemModal() {
+      document.querySelector('#sheetBillItem form').reset();
+      document.getElementById('biQty').value = '1';
+      document.getElementById('biUnit').value = 'Strip';
+      document.getElementById('biGst').value = '12';
+      openSheet('sheetBillItem');
+    }
+
+    function saveBillItem(e) {
+      e.preventDefault();
+      state.cart.push({
+        key: Date.now() + Math.random(),
+        pid: null,
+        name: document.getElementById('biName').value.trim(),
+        qty: Math.max(1, Number(document.getElementById('biQty').value || 1)),
+        unit: document.getElementById('biUnit').value.trim() || 'Strip',
+        rate: Number(document.getElementById('biRate').value || 0),
+        gst: Number(document.getElementById('biGst').value || 0),
+        batch: document.getElementById('biBatch').value.trim(),
+        exp: document.getElementById('biExp').value,
+      });
+      closeSheet('sheetBillItem');
+      renderCart();
+    }
+
+    function quickPickToCart(idStr) {
+      const p = state.products.find((x) => String(x.id) === String(idStr));
+      if (!p) return;
+      const ex = state.cart.find((c) => c.pid === p.id);
+      if (ex) ex.qty += 1;
+      else state.cart.push({ key: Date.now() + Math.random(), pid: p.id, name: p.name, qty: 1, unit: p.unit, rate: p.rate, gst: p.gst, batch: p.batch, exp: p.exp });
+      renderCart();
+    }
+
+    function changeCartQty(key, d) {
+      state.cart = state.cart.map((c) => (c.key === key ? { ...c, qty: c.qty + d } : c)).filter((c) => c.qty > 0);
+      renderCart();
+    }
+
+    function updateBillTotal() {
+      const disc = Math.min(100, Math.max(0, Number(document.getElementById('billDiscPct').value || 0)));
+      let total = 0, gst = 0;
+      state.cart.forEach((c) => {
+        const amt = c.qty * c.rate * (1 - disc / 100);
+        gst += amt - amt / (1 + c.gst / 100);
+        total += amt;
+      });
+      document.getElementById('billGstText').textContent = 'GST ' + fmt(gst);
+      document.getElementById('billGrandTotal').textContent = fmt(Math.round(total));
+      return { grandTotal: Math.round(total), gst };
+    }
+
+    function saveAndDirectPrintA4() {
+      if (state.cart.length === 0) { toast('Add at least 1 item to bill'); return; }
+      const { grandTotal, gst } = updateBillTotal();
+      const pay = document.getElementById('billPayMode').value;
+      const cust = document.getElementById('billCust').value.trim() || 'Walk-in Customer';
+      const phone = document.getElementById('billPhone').value.trim();
+      const docName = document.getElementById('billDoctor').value.trim();
+
+      if (pay === 'CREDIT' && state.docType === 'TAX_INVOICE') {
+        const existing = state.customers.find((c) => c.name.toLowerCase() === cust.toLowerCase());
+        if (existing) existing.bal += grandTotal;
+        else state.customers.unshift({ id: state.nextId++, name: cust, phone, type: 'Patient', bal: grandTotal });
+      }
+      if (state.docType === 'TAX_INVOICE') {
+        state.cart.forEach((c) => {
+          const p = state.products.find((x) => x.id === c.pid);
+          if (p) p.stock = Math.max(0, p.stock - c.qty);
+        });
+      } else if (state.docType === 'CREDIT_NOTE') {
+        state.cart.forEach((c) => {
+          const p = state.products.find((x) => x.id === c.pid);
+          if (p) p.stock += c.qty;
+        });
+      }
+
+      const bill = {
+        id: state.nextId++,
+        docNo: `${state.docType === 'ESTIMATE' ? 'EST' : state.docType === 'CREDIT_NOTE' ? 'CN' : 'MED'}-00${state.bills.length + 1}`,
+        docType: state.docType,
+        date: new Date().toLocaleDateString('en-IN'),
+        cust,
+        phone,
+        doctor: docName,
+        pay,
+        gst,
+        grandTotal,
+        items: state.cart.map((c) => ({ ...c })),
+      };
+      state.bills.unshift(bill);
+      state.cart = [];
+      document.getElementById('billCust').value = '';
+      document.getElementById('billPhone').value = '';
+      document.getElementById('billDoctor').value = '';
+      document.getElementById('billDiscPct').value = '0';
+      renderAll();
+      directPrintA4(bill.id);
+    }
+
+    function directPrintA4(billId) {
+      const b = state.bills.find((x) => x.id === billId);
+      if (!b) return;
+      document.getElementById('a4PrintRoot').innerHTML = `
+        <div style="display:flex; justify-content:space-between; border-bottom:2px solid #0f172a; padding-bottom:6px;">
+          <div style="display:flex; gap:8px;">
+            ${state.settings.logo ? `<img src="${state.settings.logo}" style="height:40px;object-fit:contain;" />` : ''}
+            <div>
+              <strong style="font-size:14px;">${state.settings.shopName}</strong>
+              <div style="font-size:10px;">${state.settings.addr || ''} ${state.settings.phone ? '• Ph: ' + state.settings.phone : ''}</div>
+              ${state.settings.dl ? `<div style="font-size:10px;">DL: ${state.settings.dl}</div>` : ''}
+              ${state.settings.gstin ? `<div style="font-size:10px;">GSTIN: ${state.settings.gstin}</div>` : ''}
+            </div>
+          </div>
+          <div style="text-align:right;">
+            <strong>A4 ${b.docType}</strong><br/>${b.docNo}<br/>${b.date}
+          </div>
+        </div>
+        <div style="margin:6px 0; font-size:10px;">
+          <strong>Party:</strong> ${b.cust} ${b.phone ? '(' + b.phone + ')' : ''} ${b.doctor ? ' | <strong>Dr:</strong> ' + b.doctor : ''} | <strong>Mode:</strong> ${b.pay}
+        </div>
+        <table class="a4-table">
+          <thead><tr><th>#</th><th>Item &amp; Batch/Exp</th><th style="text-align:right;">Qty</th><th style="text-align:right;">GST</th><th style="text-align:right;">Total</th></tr></thead>
+          <tbody>
+            ${b.items.map((it, i) => `<tr><td>${i + 1}</td><td>${it.name} ${it.batch ? '(' + it.batch + ')' : ''}</td><td style="text-align:right;">${it.qty} ${it.unit}</td><td style="text-align:right;">${it.gst}%</td><td style="text-align:right;">${fmt(it.qty * it.rate)}</td></tr>`).join('')}
+          </tbody>
+        </table>
+        <div style="display:flex; justify-content:space-between; align-items:flex-end; margin-top:8px;">
+          <div style="font-size:10px;">${state.settings.upi ? 'UPI: ' + state.settings.upi : ''}</div>
+          <div style="text-align:right;">
+            <div style="font-size:13px; font-weight:800;">Grand Total: ${fmt(b.grandTotal)}</div>
+            ${state.settings.stamp ? `<img src="${state.settings.stamp}" style="height:32px;margin-top:4px;" />` : ''}
+            <div style="font-size:9px; border-top:1px solid #94a3b8; margin-top:4px;">Authorized Signatory</div>
+          </div>
+        </div>`;
+      openSheet('sheetA4');
+      setTimeout(() => window.print(), 180);
+    }
+
+    // Purchases
+    function openPurchaseModal() {
+      const sel = document.getElementById('purProdId');
+      sel.innerHTML = '<option value="">-- New / Unlinked --</option>' + state.products.map((p) => `<option value="${p.id}">${p.name} (${p.stock})</option>`).join('');
+      openSheet('sheetPurchase');
+    }
+
+    function prefillPurProd(idStr) {
+      const p = state.products.find((x) => String(x.id) === String(idStr));
+      if (!p) return;
+      document.getElementById('purItem').value = p.name;
+      document.getElementById('purRate').value = String(p.rate);
+    }
+
+    function savePurchase(e) {
+      e.preventDefault();
+      const pid = document.getElementById('purProdId').value;
+      const qty = Math.max(1, Number(document.getElementById('purQty').value || 1));
+      const rate = Number(document.getElementById('purRate').value || 0);
+      const batch = document.getElementById('purBatch').value.trim();
+      const exp = document.getElementById('purExp').value;
+      if (pid) {
+        const p = state.products.find((x) => String(x.id) === String(pid));
+        if (p) { p.stock += qty; if (batch) p.batch = batch; if (exp) p.exp = exp; }
+      }
+      state.purchases.unshift({
+        id: state.nextId++,
+        sup: document.getElementById('purSup').value.trim(),
+        item: document.getElementById('purItem').value.trim(),
+        qty,
+        total: qty * rate,
+        date: new Date().toLocaleDateString('en-IN'),
+      });
+      closeSheet('sheetPurchase');
+      renderAll();
+      toast('Purchase saved & stock updated');
+    }
+
+    // Khata
+    function openCustomerModal() { document.querySelector('#sheetCustomer form').reset(); openSheet('sheetCustomer'); }
+
+    function saveCustomer(e) {
+      e.preventDefault();
+      state.customers.unshift({
+        id: state.nextId++,
+        name: document.getElementById('cName').value.trim(),
+        phone: document.getElementById('cPhone').value.trim(),
+        type: document.getElementById('cType').value,
+        bal: Number(document.getElementById('cBal').value || 0),
+      });
+      closeSheet('sheetCustomer');
+      renderAll();
+      toast('Party added');
+    }
+
+    function setKhataFilter(f, btn) {
+      state.khataFilter = f;
+      document.querySelectorAll('[data-kfilter]').forEach((b) => b.classList.remove('active'));
+      if (btn) btn.classList.add('active');
+      renderKhata();
+    }
+
+    function payKhata(id) {
+      const c = state.customers.find((x) => x.id === id);
+      if (!c) return;
+      const amt = Number(prompt(`Receive payment from ${c.name}:`, String(c.bal)) || 0);
+      if (amt > 0) { c.bal = Math.max(0, c.bal - amt); renderAll(); toast('Payment recorded'); }
+    }
+
+    // More Section
+    function setMoreSection(sec, btn) {
+      state.moreSection = sec;
+      document.querySelectorAll('[data-msec]').forEach((b) => b.classList.remove('active'));
+      if (btn) btn.classList.add('active');
+      renderMore();
+    }
+
+    function changeProtoPass(e) {
+      e.preventDefault();
+      const oldP = document.getElementById('oldP').value;
+      const newP = document.getElementById('newP').value;
+      if (oldP !== state.auth.pass) { toast('Old password is wrong'); return; }
+      if (newP.length < 4) { toast('New password min 4 chars'); return; }
+      state.auth.pass = newP;
+      toast('Password updated');
+      renderMore();
+    }
+
+    function exportProtoJson() {
+      const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+      const u = URL.createObjectURL(blob);
+      const a = document.createElement('a'); a.href = u; a.download = 'medcare-fit-backup.json'; a.click(); URL.revokeObjectURL(u);
+      toast('Exported JSON backup');
+    }
+
+    function sendProtoWhatsApp() {
+      exportProtoJson();
+      window.open('https://wa.me/?text=' + encodeURIComponent('MedCare Shop Backup attached'), '_blank');
+    }
+
+    function triggerDriveBackup() {
+      state.drive.lastDate = new Date().toISOString().slice(0, 10);
+      exportProtoJson();
+      toast('Saved & marked Drive backup for ' + state.drive.lastDate);
+      renderMore();
+    }
+
+    // Renderers
+    function renderCart() {
+      const pick = document.getElementById('billStockPick');
+      pick.innerHTML = '<option value="">Pick item from Stock (or tap + Item)...</option>' + state.products.map((p) => `<option value="${p.id}">${p.name} — ${fmt(p.rate)} (${p.stock})</option>`).join('');
+      const el = document.getElementById('cartListZone');
+      if (state.cart.length === 0) {
+        el.innerHTML = '<div class="empty-box"><div class="muted">Cart is empty. Tap <strong>+ Item</strong> above to add medicines or cosmetics.</div></div>';
+      } else {
+        el.innerHTML = state.cart.map((c) => `
+          <div class="row-card">
+            <div class="row-top">
+              <div><strong style="font-size:13px;">${c.name}</strong><div class="muted">${fmt(c.rate)} / ${c.unit} • GST ${c.gst}%</div></div>
+              <strong style="color:var(--primary)">${fmt(c.qty * c.rate)}</strong>
+            </div>
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+              <div class="stepper"><button type="button" onclick="changeCartQty(${c.key}, -1)">-</button><span>${c.qty}</span><button type="button" onclick="changeCartQty(${c.key}, 1)">+</button></div>
+              <button type="button" class="btn btn-danger" style="height:26px;font-size:10px;" onclick="changeCartQty(${c.key}, -${c.qty})">Remove</button>
+            </div>
+          </div>`).join('');
+      }
+      updateBillTotal();
+    }
+
+    function renderStock() {
+      const q = document.getElementById('stockSearch').value.trim().toLowerCase();
+      const list = state.products.filter((p) => {
+        if (state.stockFilter === 'medicine' && !p.cat.includes('Tablet') && !p.cat.includes('Syrup')) return false;
+        if (state.stockFilter === 'cosmetic' && !p.cat.includes('Cosmetic') && !p.cat.includes('Hair')) return false;
+        if (state.stockFilter === 'low' && p.stock > 5) return false;
+        if (state.stockFilter === 'expiring' && (!p.exp || p.exp > '2027-03')) return false;
+        return !q || p.name.toLowerCase().includes(q) || p.brand.toLowerCase().includes(q) || p.batch.toLowerCase().includes(q);
+      });
+      const el = document.getElementById('stockListZone');
+      if (list.length === 0) {
+        el.innerHTML = '<div class="empty-box"><div class="muted">No items yet. Tap <strong>+ Add</strong> above.</div></div>';
+        return;
+      }
+      el.innerHTML = list.map((p) => `
+        <div class="row-card">
+          <div class="row-top">
+            <div>
+              <strong style="font-size:13px;">${p.name}</strong> ${p.rx ? '<span class="badge rx">Rx</span>' : ''}
+              <div class="muted">${p.cat}${p.brand ? ' • ' + p.brand : ''}${p.batch ? ' • B:' + p.batch : ''}${p.exp ? ' • Exp:' + p.exp : ''}</div>
+            </div>
+            <div style="text-align:right;"><strong style="color:var(--primary)">${fmt(p.rate)}</strong><div class="muted">${p.stock} ${p.unit}</div></div>
+          </div>
+          <div style="display:flex; gap:6px; justify-content:flex-end;">
+            <button type="button" class="btn btn-outline" style="height:28px;font-size:11px;" onclick="state.products.find(x=>x.id===${p.id}).stock++; renderAll();">+1 Stock</button>
+            <button type="button" class="btn btn-outline" style="height:28px;font-size:11px;" onclick="openProductModal(${p.id})">Edit</button>
+            <button type="button" class="btn btn-danger" style="height:28px;font-size:11px;" onclick="state.products=state.products.filter(x=>x.id!==${p.id}); renderAll();">Del</button>
+          </div>
+        </div>`).join('');
+    }
+
+    function renderKhata() {
+      const q = document.getElementById('khataSearch').value.trim().toLowerCase();
+      document.getElementById('khataTotalDue').textContent = fmt(state.customers.reduce((s, c) => s + c.bal, 0));
+      document.getElementById('khataCountVal').textContent = state.customers.length;
+      document.getElementById('billKhataSelect').innerHTML = '<option value="">-- Walk-in --</option>' + state.customers.map((c) => `<option value="${c.id}">${c.name}</option>`).join('');
+      const list = state.customers.filter((c) => {
+        if (state.khataFilter === 'due' && c.bal <= 0) return false;
+        if (state.khataFilter === 'doctor' && !c.type.includes('Doctor')) return false;
+        return !q || c.name.toLowerCase().includes(q) || c.phone.includes(q);
+      });
+      const el = document.getElementById('khataListZone');
+      if (list.length === 0) {
+        el.innerHTML = '<div class="empty-box"><div class="muted">No Khata parties yet. Tap <strong>+ Add Party</strong> above.</div></div>';
+        return;
+      }
+      el.innerHTML = list.map((c) => `
+        <div class="row-card">
+          <div class="row-top">
+            <div><strong style="font-size:13px;">${c.name}</strong><div class="muted">${c.type} • ${c.phone || 'No phone'}</div></div>
+            <div style="text-align:right;"><strong style="color:${c.bal > 0 ? 'var(--danger)' : 'var(--accent)'}">${fmt(c.bal)}</strong></div>
+          </div>
+          <div style="display:flex; justify-content:flex-end;">
+            ${c.bal > 0 ? `<button type="button" class="btn btn-success" style="height:28px;font-size:11px;" onclick="payKhata(${c.id})">Receive ₹</button>` : '<span class="badge">Settled</span>'}
+          </div>
+        </div>`).join('');
+    }
+
+    function renderMore() {
+      document.getElementById('moreBillsCount').textContent = state.bills.length;
+      document.getElementById('morePurCount').textContent = state.purchases.length;
+      const zone = document.getElementById('moreContentZone');
+      if (state.moreSection === 'bills') {
+        zone.innerHTML = state.bills.length === 0
+          ? '<div class="empty-box"><div class="muted">No bills saved yet.</div></div>'
+          : state.bills.map((b) => `<div class="row-card"><div class="row-top"><div><strong>${b.docNo} • ${b.cust}</strong><div class="muted">${b.pay} • ${b.items.length} item(s)</div></div><div style="display:flex;gap:6px;align-items:center;"><strong>${fmt(b.grandTotal)}</strong><button type="button" class="btn btn-outline" style="height:28px;font-size:11px;" onclick="directPrintA4(${b.id})">Print A4</button></div></div></div>`).join('');
+      } else if (state.moreSection === 'purchases') {
+        zone.innerHTML = `
+          <button type="button" class="btn btn-primary btn-full" onclick="openPurchaseModal()">+ Add Purchase Transaction (Stock-In)</button>
+          ${state.purchases.length === 0 ? '<div class="empty-box"><div class="muted">No purchases yet.</div></div>' : state.purchases.map((p) => `<div class="row-card"><div class="row-top"><div><strong>${p.sup}</strong><div class="muted">${p.item} (Qty ${p.qty}) • ${p.date}</div></div><strong>${fmt(p.total)}</strong></div></div>`).join('')}`;
+      } else if (state.moreSection === 'gst') {
+        const inv = state.bills.filter((b) => b.docType === 'TAX_INVOICE');
+        const sales = inv.reduce((s, b) => s + b.grandTotal, 0);
+        const gst = inv.reduce((s, b) => s + b.gst, 0);
+        zone.innerHTML = `
+          <div class="kpi-grid-2">
+            <div class="kpi-box"><div class="kpi-label">Invoices</div><div class="kpi-val">${inv.length}</div></div>
+            <div class="kpi-box"><div class="kpi-label">Total GST</div><div class="kpi-val">${fmt(gst)}</div></div>
+            <div class="kpi-box"><div class="kpi-label">Taxable</div><div class="kpi-val">${fmt(sales - gst)}</div></div>
+            <div class="kpi-box"><div class="kpi-label">Gross Sales</div><div class="kpi-val">${fmt(sales)}</div></div>
+          </div>`;
+      } else {
+        zone.innerHTML = `
+          <form class="card" onsubmit="changeProtoPass(event)">
+            <strong style="font-size:12px;">Change Password (from Old Password)</strong>
+            <div class="form-row" style="margin-top:6px;">
+              <input id="oldP" type="password" required placeholder="Old Password" />
+              <input id="newP" type="password" required placeholder="New Password" />
+            </div>
+            <div style="display:flex; gap:6px; margin-top:6px;">
+              <button type="submit" class="btn btn-primary" style="flex:1;">Update Password</button>
+              <button type="button" class="btn btn-danger" onclick="logoutApp()">Logout</button>
+            </div>
+          </form>
+          <div class="card">
+            <strong style="font-size:12px;">Google Drive Daily Backup, WhatsApp &amp; Export/Import</strong>
+            <label style="display:flex; align-items:center; gap:6px; margin:6px 0;"><input type="checkbox" ${state.drive.daily ? 'checked' : ''} onchange="state.drive.daily=this.checked" /> Auto-backup to Google Drive everyday ${state.drive.lastDate ? '(' + state.drive.lastDate + ')' : ''}</label>
+            <div class="form-row">
+              <button type="button" class="btn btn-blue" onclick="triggerDriveBackup()">Google Drive Now</button>
+              <button type="button" class="btn btn-success" onclick="sendProtoWhatsApp()">Send to WhatsApp</button>
+              <button type="button" class="btn btn-outline" onclick="exportProtoJson()">Export JSON</button>
+              <button type="button" class="btn btn-outline" onclick="openSheet('sheetSetup')">Edit Shop / Logo</button>
+            </div>
+          </div>`;
+      }
+    }
+
+    function renderAll() {
+      const name = state.settings.shopName || 'Medical & Cosmetics Store';
+      document.getElementById('headerShopName').textContent = name;
+      document.getElementById('loginShopTitle').textContent = name;
+      document.getElementById('headerShopSub').textContent = state.settings.dl ? `DL: ${state.settings.dl}` : 'Fit-Page Offline Billing';
+      if (state.settings.logo) document.getElementById('headerLogoImg').src = state.settings.logo;
+
+      const sales = state.bills.filter((b) => b.docType === 'TAX_INVOICE').reduce((s, b) => s + b.grandTotal, 0);
+      document.getElementById('kpiSales').textContent = fmt(sales);
+      document.getElementById('kpiBills').textContent = state.bills.length;
+      document.getElementById('kpiItems').textContent = state.products.length;
+      document.getElementById('kpiKhata').textContent = fmt(state.customers.reduce((s, c) => s + c.bal, 0));
+
+      const recentEl = document.getElementById('homeRecentBills');
+      recentEl.innerHTML = state.bills.length === 0
+        ? '<div class="empty-box"><div class="muted">No bills yet. Tap <strong>+ New Bill</strong> above.</div></div>'
+        : state.bills.slice(0, 6).map((b) => `<div class="row-card"><div class="row-top"><div><strong>${b.docNo} • ${b.cust}</strong><div class="muted">${b.pay} • ${b.date}</div></div><div style="display:flex;gap:6px;align-items:center;"><strong>${fmt(b.grandTotal)}</strong><button type="button" class="btn btn-outline" style="height:26px;font-size:10px;" onclick="directPrintA4(${b.id})">Print A4</button></div></div></div>`).join('');
+
+      renderCart();
+      renderStock();
+      renderKhata();
+      renderMore();
+    }
+
+    renderAll();
+  </script>
+</body>
+</html>

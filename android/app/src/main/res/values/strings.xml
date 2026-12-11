@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">MedCare Billing</string>
+    <string name="title_activity_main">MedCare Billing</string>
+    <string name="package_name">com.medcare.billing</string>
+    <string name="custom_url_scheme">com.medcare.billing</string>
+</resources>
